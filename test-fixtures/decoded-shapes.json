@@ -1,0 +1,256 @@
+{
+  "provenance": "M2.1 shape corpus for ledger normalization. Every LEAF field shape (nativeTransfers/tokenTransfers entries, fee, type, description) is live-verified — see decoded-sample.json and FRICTION_LOG F-01/F-02. The COMBINATIONS below are schema-derived (no live wallet we may freely re-query exercises swap/NFT paths — Helius burn rules), and each case says so. Never treat these as raw API captures.",
+  "cases": [
+    {
+      "name": "native-sol-out",
+      "wallet": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+      "note": "schema-derived combination of live-verified leaf shapes",
+      "tx": {
+        "signature": "3oQTUdJ6Qi9gA7pWq2VbLkXcRmYdEhFnGsJz4tKuP1BwN8sHfC5aD6gEiM7jN8oPqR2sT4uV9xY1zA3bC5dE7fG9hJ1kL3m",
+        "slot": 473912400,
+        "timestamp": 1792497600,
+        "type": "TRANSFER",
+        "source": "SYSTEM_PROGRAM",
+        "description": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH transferred 1.5 SOL to 9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z.",
+        "fee": 5000,
+        "nativeTransfers": [
+          {
+            "fromUserAccount": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+            "toUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z",
+            "amount": 1500000000.0
+          }
+        ],
+        "tokenTransfers": []
+      }
+    },
+    {
+      "name": "spl-token-in",
+      "wallet": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+      "note": "schema-derived; SPL mint is public chain data (USDC)",
+      "tx": {
+        "signature": "4sVWcEfGhJ2kL4mN6pQ8rS1tU3vX5yZ7aB9cD1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5o",
+        "slot": 474058300,
+        "timestamp": 1793880000,
+        "type": "TRANSFER",
+        "source": "SOLANA_PROGRAM_LIBRARY",
+        "description": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z transferred 250 USDC to AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH.",
+        "fee": 5000,
+        "nativeTransfers": [],
+        "tokenTransfers": [
+          {
+            "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "symbol": "USDC",
+            "tokenAmount": 250.0,
+            "fromUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z",
+            "toUserAccount": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH"
+          }
+        ]
+      }
+    },
+    {
+      "name": "spl-token-out",
+      "wallet": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+      "note": "schema-derived; no symbol key — exercises mint-only fallback",
+      "tx": {
+        "signature": "5tXyD1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF3gH5iJ",
+        "slot": 474101700,
+        "timestamp": 1794312000,
+        "type": "TRANSFER",
+        "source": "SOLANA_PROGRAM_LIBRARY",
+        "description": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH transferred 75000 BONK to 9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z.",
+        "fee": 5000,
+        "nativeTransfers": [],
+        "tokenTransfers": [
+          {
+            "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+            "tokenAmount": 75000.0,
+            "fromUserAccount": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+            "toUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "swap-typed",
+      "wallet": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+      "note": "schema-derived; type-level classify rule (SWAP), movement mixed-direction on purpose",
+      "tx": {
+        "signature": "6uV2zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC",
+        "slot": 474145100,
+        "timestamp": 1794744000,
+        "type": "SWAP",
+        "source": "JUPITER",
+        "description": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH swapped 1 SOL for 220 USDC.",
+        "fee": 5000,
+        "nativeTransfers": [
+          {
+            "fromUserAccount": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+            "toUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z",
+            "amount": 1000000000.0
+          }
+        ],
+        "tokenTransfers": [
+          {
+            "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "symbol": "USDC",
+            "tokenAmount": 220.0,
+            "fromUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z",
+            "toUserAccount": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH"
+          }
+        ]
+      }
+    },
+    {
+      "name": "nft-sale-typed",
+      "wallet": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+      "note": "schema-derived; type-level classify rule (NFT_SALE)",
+      "tx": {
+        "signature": "7wX4aB9cD1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD",
+        "slot": 474188500,
+        "timestamp": 1795176000,
+        "type": "NFT_SALE",
+        "source": "MAGIC_EDEN",
+        "description": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH sold an NFT for 12.5 SOL.",
+        "fee": 5000,
+        "nativeTransfers": [
+          {
+            "fromUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z",
+            "toUserAccount": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+            "amount": 12500000000.0
+          }
+        ],
+        "tokenTransfers": []
+      }
+    },
+    {
+      "name": "unknown-with-movement",
+      "wallet": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+      "note": "schema-derived; M2.3 honest fallback — unknown type with AMBIGUOUS movement (both in and out) cannot be called in or out, so Unclassified — but the movement is recorded, never dropped. (Directional movement on an unknown type classifies by movement instead: deliberate rule, session-1 379-row fix.)",
+      "tx": {
+        "signature": "8yZ5bC1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1e",
+        "slot": 474231900,
+        "timestamp": 1795608000,
+        "type": "COMPRESSED_NFT_MINT",
+        "source": "UNKNOWN",
+        "description": "Unknown activity involving AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH.",
+        "fee": 10000,
+        "nativeTransfers": [
+          {
+            "fromUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z",
+            "toUserAccount": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+            "amount": 250000000.0
+          },
+          {
+            "fromUserAccount": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+            "toUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z",
+            "amount": 400000000.0
+          }
+        ],
+        "tokenTransfers": []
+      }
+    },
+    {
+      "name": "fee-only-empty-decode",
+      "wallet": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+      "note": "schema-derived; wallet signed, decode shows no transfers, type does not claim movement -> Fee",
+      "tx": {
+        "signature": "9aB6cD1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF",
+        "slot": 474318700,
+        "timestamp": 1796472000,
+        "type": "UNKNOWN",
+        "source": "UNKNOWN",
+        "description": "Unknown activity involving AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH.",
+        "fee": 5000,
+        "nativeTransfers": [],
+        "tokenTransfers": []
+      }
+    },
+    {
+      "name": "claims-movement-empty-lists",
+      "wallet": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+      "note": "F-01 regression at fixture level: type claims movement, decode lists are empty -> Unclassified, never phantom Fee",
+      "tx": {
+        "signature": "1bC7dE1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF3",
+        "slot": 474362100,
+        "timestamp": 1796904000,
+        "type": "TRANSFER",
+        "source": "SYSTEM_PROGRAM",
+        "description": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH transferred 0.5 SOL.",
+        "fee": 5000,
+        "nativeTransfers": [],
+        "tokenTransfers": []
+      }
+    },
+    {
+      "name": "fee-payer-not-participant",
+      "wallet": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+      "note": "schema-derived; M2.1 rule: decode shows transfers between OTHER accounts, wallet only paid the fee -> Fee (the fee is the provable wallet impact)",
+      "tx": {
+        "signature": "2cD8fE1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF3g",
+        "slot": 473869000,
+        "timestamp": 1792065600,
+        "type": "TRANSFER",
+        "source": "SYSTEM_PROGRAM",
+        "description": "DwdrYTtTWHfnfJBiN2RH6EgPbquDQLjZTfTwpykPEq1g transferred 0.9 SOL to 9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z.",
+        "fee": 5000,
+        "nativeTransfers": [
+          {
+            "fromUserAccount": "DwdrYTtTWHfnfJBiN2RH6EgPbquDQLjZTfTwpykPEq1g",
+            "toUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z",
+            "amount": 900000000.0
+          }
+        ],
+        "tokenTransfers": []
+      }
+    },
+    {
+      "name": "unknown-absent-fee-payer",
+      "wallet": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+      "note": "schema-derived; same fee-payer rule with a non-movement-claiming type",
+      "tx": {
+        "signature": "3dE9gH1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF3gH",
+        "slot": 473955800,
+        "timestamp": 1792929600,
+        "type": "UNKNOWN",
+        "source": "UNKNOWN",
+        "description": "Unknown activity involving DwdrYTtTWHfnfJBiN2RH6EgPbquDQLjZTfTwpykPEq1g.",
+        "fee": 5000,
+        "nativeTransfers": [
+          {
+            "fromUserAccount": "DwdrYTtTWHfnfJBiN2RH6EgPbquDQLjZTfTwpykPEq1g",
+            "toUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z",
+            "amount": 900000000.0
+          }
+        ],
+        "tokenTransfers": []
+      }
+    },
+    {
+      "name": "unknown-empty-description",
+      "wallet": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+      "note": "schema-derived; M2.3 description fallback — ambiguous movement (so the row is Unclassified) plus an empty API description, which must render honest text",
+      "tx": {
+        "signature": "4fG0iJ1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF3gH5",
+        "slot": 474405500,
+        "timestamp": 1797336000,
+        "type": "UNKNOWN",
+        "source": "UNKNOWN",
+        "description": "",
+        "fee": 5000,
+        "nativeTransfers": [
+          {
+            "fromUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z",
+            "toUserAccount": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+            "amount": 100000000.0
+          },
+          {
+            "fromUserAccount": "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH",
+            "toUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z",
+            "amount": 200000000.0
+          }
+        ],
+        "tokenTransfers": []
+      }
+    }
+  ]
+}

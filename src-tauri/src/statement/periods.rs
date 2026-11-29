@@ -37,11 +37,16 @@ impl StatementPeriod {
     }
 }
 
-/// Group a sorted ledger into monthly statements with open/close balances.
+/// Group a ledger into monthly statements with open/close balances.
+/// Sorts defensively by (timestamp, slot): grouping must not silently split
+/// one month into two periods just because a caller handed in unsorted
+/// rows. (The real pipeline derives running balances first, which sorts —
+/// this makes the contract hold regardless.)
 pub fn build_statements(
     address: &str,
-    entries: Vec<LedgerEntry>,
+    mut entries: Vec<LedgerEntry>,
 ) -> Vec<Statement> {
+    entries.sort_by_key(|e| (e.timestamp, e.slot));
     let mut by_period: Vec<(StatementPeriod, Vec<LedgerEntry>)> = Vec::new();
     for e in entries {
         let Some(p) = StatementPeriod::from_timestamp(e.timestamp) else {

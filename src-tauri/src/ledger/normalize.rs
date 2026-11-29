@@ -89,14 +89,21 @@ fn classify(
                 EntryKind::TransferIn
             } else if sol_out > 0.0 && sol_in == 0.0 && tokens.iter().all(|d| d.amount < 0.0) {
                 EntryKind::TransferOut
-            } else if tx.native_transfers.is_empty() && tx.token_transfers.is_empty() {
-                // Both transfer lists empty: if the decoded type/description
-                // still claims value movement (TRANSFER/SWAP/…), the decode
-                // is incomplete — say so honestly instead of folding it
-                // silently into "Fee" (observed live: TRANSFER rows from the
-                // Enhanced API with empty native_transfers).
+            } else if sol_in == 0.0 && sol_out == 0.0 && tokens.is_empty() {
+                // No wallet movement visible. Three honest cases:
+                // (a) the decode shows NO transfers at all — if the decoded
+                //     type still claims value movement (TRANSFER/SWAP), the
+                //     decode is incomplete: say so instead of folding it
+                //     silently into "Fee" (observed live, FRICTION_LOG F-01);
+                // (b) the decode shows transfers between OTHER accounts and
+                //     the wallet only paid the fee (fee payer / signer) — the
+                //     fee is the one provable wallet impact → Fee;
+                // (c) nothing there and no fee → Fee (a signer always pays
+                //     the fee, so this is case (b) with empty lists).
                 let claims_movement = matches!(tx.tx_type.as_str(), "TRANSFER" | "SWAP");
-                if claims_movement {
+                let decode_empty =
+                    tx.native_transfers.is_empty() && tx.token_transfers.is_empty();
+                if decode_empty && claims_movement {
                     EntryKind::Unclassified
                 } else {
                     EntryKind::Fee
