@@ -1,0 +1,109 @@
+use chrono::{DateTime, Datelike, TimeZone, Utc};
+use serde::Serialize;
+
+use crate::ledger::LedgerEntry;
+
+use super::Statement;
+
+/// A calendar-month statement period.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct StatementPeriod {
+    pub year: i32,
+    pub month: u32,
+}
+
+impl StatementPeriod {
+    pub fn from_timestamp(ts: i64) -> Option<Self> {
+        let dt = DateTime::<Utc>::from_timestamp(ts, 0)?;
+        Some(Self {
+            year: dt.year(),
+            month: dt.month(),
+        })
+    }
+
+    pub fn start_unix(&self) -> i64 {
+        Utc.with_ymd_and_hms(self.year, self.month, 1, 0, 0, 0)
+            .single()
+            .map(|d| d.timestamp())
+            .unwrap_or(0)
+    }
+
+    pub fn next(&self) -> Self {
+        if self.month == 12 {
+            Self { year: self.year + 1, month: 1 }
+        } else {
+            Self { year: self.year, month: self.month + 1 }
+        }
+    }
+}
+
+/// Group a sorted ledger into monthly statements with open/close balances.
+pub fn build_statements(
+    address: &str,
+    entries: Vec<LedgerEntry>,
+) -> Vec<Statement> {
+    let mut by_period: Vec<(StatementPeriod, Vec<LedgerEntry>)> = Vec::new();
+    for e in entries {
+        let Some(p) = StatementPeriod::from_timestamp(e.timestamp) else {
+            continue;
+        };
+        match by_period.last_mut() {
+            Some((last_p, rows)) if *last_p == p => rows.push(e),
+            _ => by_period.push((p, vec![e])),
+        }
+    }
+
+    by_period
+        .into_iter()
+        .map(|(period, rows)| {
+            let pb = crate::ledger::period_balances(&rows);
+            let partial = rows
+                .first()
+                .map(|f| f.balance_after_sol - f.amount_sol != 0.0)
+                .unwrap_or(false);
+            Statement {
+                address: address.to_string(),
+                period,
+                open_balance_sol: pb.open,
+                close_balance_sol: pb.close,
+                entries: rows,
+                open_balance_partial: partial,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ledger::{EntryKind, TokenDelta};
+
+    fn entry(ts: i64, amount: f64) -> LedgerEntry {
+        LedgerEntry {
+            timestamp: ts,
+            slot: 1,
+            signature: format!("sig-{ts}"),
+            kind: EntryKind::TransferIn,
+            description: "t".into(),
+            amount_sol: amount,
+            amount_tokens: Vec::<TokenDelta>::new(),
+            fee_sol: 0.0,
+            balance_after_sol: 0.0,
+        }
+    }
+
+    #[test]
+    fn groups_by_calendar_month() {
+        // 2026-10-31 and 2026-11-01 — straddling a month boundary.
+        let entries = crate::ledger::derive_running_balances(vec![
+            entry(1_762_444_800, 5.0), // 2026-10-31
+            entry(1_762_531_200, -2.0), // 2026-11-01
+        ]);
+        let stmts = build_statements("wallet", entries);
+        assert_eq!(stmts.len(), 2);
+        assert_eq!(stmts[0].period.month, 10);
+        assert_eq!(stmts[1].period.month, 11);
+        assert_eq!(stmts[1].open_balance_sol, 5.0);
+        assert_eq!(stmts[1].close_balance_sol, 3.0);
+    }
+}
