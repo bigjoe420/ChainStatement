@@ -264,4 +264,24 @@ mod tests {
         assert!(HeliusProvider::validate_address("not!base58").is_err());
         assert!(HeliusProvider::validate_address("short").is_err());
     }
+
+    /// Live smoke test: one read-only getSlot through the real provider.
+    /// Ignored by default (Helius etiquette); run explicitly with
+    /// `cargo test -- --ignored`. Requires HELIUS_API_KEY in `.env`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_get_slot() {
+        let cfg = crate::config::AppConfig::from_env().expect("HELIUS_API_KEY in .env");
+        let provider = HeliusProvider::new(cfg);
+        let resp: serde_json::Value = provider
+            .rpc_call(
+                AllowedMethod::GetSlot,
+                serde_json::json!([]),
+            )
+            .await
+            .expect("getSlot should succeed");
+        let slot = resp["result"].as_u64().expect("result should be a slot number");
+        assert!(slot > 0);
+        println!("live slot: {slot}");
+    }
 }
