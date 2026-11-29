@@ -23,6 +23,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::ping,
             commands::validate_address,
+            commands::generate_statement,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ChainStatement");

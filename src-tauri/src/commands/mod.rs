@@ -1,8 +1,12 @@
 //! Tauri IPC endpoints. Read-oriented by design: the only inputs are a
 //! public address and period filters. No write paths exist.
 
+use tauri::State;
+
 use crate::config::AppConfig;
+use crate::ledger;
 use crate::provider::HeliusProvider;
+use crate::statement::{self, Statement};
 
 /// Shared application state. If config loading failed (e.g. no
 /// HELIUS_API_KEY), the app still opens and commands fail per-call with
@@ -46,5 +50,77 @@ pub async fn validate_address(address: String) -> Result<bool, String> {
         .map_err(|e| e.to_string())
 }
 
-// Phase 1 completion adds: generate_statement(address, period) composing
-// provider pagination + decode + ledger + statement/export over IPC.
+/// The core flow, one call: paginated history → batch decode → ledger
+/// normalization → derived balances → monthly statements.
+///
+/// `before` / `until` are unix seconds; `None` means unbounded. The
+/// Helius pagination is metered, so an unbounded call on a very hot
+/// wallet can take a while — the UI should pass a period window.
+#[tauri::command]
+pub async fn generate_statement(
+    state: State<'_, AppState>,
+    address: String,
+    before: Option<i64>,
+    until: Option<i64>,
+) -> Result<Vec<Statement>, String> {
+    let provider = state.provider()?;
+
+    let history = provider
+        .get_transactions_for_address(&address, before, until)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let signatures: Vec<String> = history
+        .iter()
+        .filter(|t| t.err.is_none()) // failed txs have no effects; skip honestly
+        .map(|t| t.signature.clone())
+        .collect();
+
+    let decoded = provider
+        .decode_transactions(&signatures)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Enrich unknown mints via DAS so amounts render as human units.
+    let mut known = std::collections::HashSet::new();
+    let mut unknown = Vec::new();
+    for tx in &decoded {
+        for tt in &tx.token_transfers {
+            if tt.symbol.is_none() && known.insert(tt.mint.clone()) {
+                unknown.push(tt.mint.clone());
+            }
+        }
+    }
+    let assets = provider
+        .get_asset_batch(&unknown)
+        .await
+        .map_err(|e| e.to_string())?;
+    let meta: std::collections::HashMap<String, (Option<String>, Option<u8>)> = assets
+        .into_iter()
+        .map(|a| {
+            let info = a.token_info;
+            (
+                a.id,
+                (info.as_ref().and_then(|i| i.symbol.clone()), info.as_ref().and_then(|i| i.decimals)),
+            )
+        })
+        .collect();
+
+    let mut entries: Vec<ledger::LedgerEntry> = decoded
+        .iter()
+        .map(|tx| {
+            let mut e = ledger::normalize_for_wallet(tx, &address);
+            for d in &mut e.amount_tokens {
+                if d.symbol.is_none() {
+                    if let Some((sym, _)) = meta.get(&d.mint) {
+                        d.symbol = sym.clone();
+                    }
+                }
+            }
+            e
+        })
+        .collect();
+
+    entries = ledger::derive_running_balances(entries);
+    Ok(statement::build_statements(&address, entries))
+}
