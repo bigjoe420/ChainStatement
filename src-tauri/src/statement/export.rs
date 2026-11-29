@@ -11,6 +11,8 @@ pub enum ExportError {
     Json(#[from] serde_json::Error),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("CSV writer flush failed: {0}")]
+    CsvFlush(String),
 }
 
 /// CSV row shape — flat, spreadsheet-ready. One row per ledger entry;
@@ -21,6 +23,7 @@ struct CsvRow {
     slot: u64,
     signature: String,
     kind: String,
+    description: String,
     amount_sol: f64,
     fee_sol: f64,
     balance_after_sol: f64,
@@ -57,7 +60,8 @@ pub fn to_csv(entries: &[LedgerEntry]) -> Result<String, ExportError> {
                 .join("; "),
         })?;
     }
-    Ok(String::from_utf8(wtr.into_inner()?).unwrap_or_default())
+    let inner = wtr.into_inner().map_err(|e| ExportError::CsvFlush(e.to_string()))?;
+    Ok(String::from_utf8(inner).unwrap_or_default())
 }
 
 /// Schema'd JSON: the full statement object with every receipt field.

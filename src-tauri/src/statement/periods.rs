@@ -6,7 +6,7 @@ use crate::ledger::LedgerEntry;
 use super::Statement;
 
 /// A calendar-month statement period.
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 pub struct StatementPeriod {
     pub year: i32,
     pub month: u32,
@@ -94,10 +94,13 @@ mod tests {
 
     #[test]
     fn groups_by_calendar_month() {
-        // 2026-10-31 and 2026-11-01 — straddling a month boundary.
+        use chrono::{TimeZone, Utc};
+        // Real boundary: 2026-10-31 12:00 UTC and 2026-11-01 12:00 UTC.
+        let oct = Utc.with_ymd_and_hms(2026, 10, 31, 12, 0, 0).unwrap().timestamp();
+        let nov = Utc.with_ymd_and_hms(2026, 11, 1, 12, 0, 0).unwrap().timestamp();
         let entries = crate::ledger::derive_running_balances(vec![
-            entry(1_762_444_800, 5.0), // 2026-10-31
-            entry(1_762_531_200, -2.0), // 2026-11-01
+            entry(oct, 5.0),
+            entry(nov, -2.0),
         ]);
         let stmts = build_statements("wallet", entries);
         assert_eq!(stmts.len(), 2);

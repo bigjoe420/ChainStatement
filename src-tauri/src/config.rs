@@ -22,6 +22,7 @@ impl AppConfig {
         // Load .env if present; failure is fine (production may use real env).
         let _ = dotenv_load();
         let helius_api_key = std::env::var("HELIUS_API_KEY")
+            .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty() && s != "your-helius-api-key-here")
             .ok_or(ConfigError::MissingApiKey)?;
