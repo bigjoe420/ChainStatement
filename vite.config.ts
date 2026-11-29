@@ -8,6 +8,12 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
+    // The Rust watcher rebuilds into src-tauri/target continuously; letting
+    // vite watch it hits EBUSY on rewritten DLLs and kills the whole
+    // tauri dev session. Nothing renderable lives there.
+    watch: {
+      ignored: ["**/src-tauri/target/**"],
+    },
   },
   build: {
     target: "es2021",

@@ -1,17 +1,29 @@
+/**
+ * Export actions. Backend CSV/JSON/HTML builders exist; IPC wiring lands
+ * in M3.2. Until then the buttons render disabled with an honest label —
+ * no fake controls.
+ */
 export default function ExportBar() {
   return (
-    <div className="mt-6 flex items-center justify-end gap-2 border-t border-ledger-rule pt-4">
-      <span className="mr-auto font-ledger text-xs uppercase tracking-widest text-ledger-rule">
-        Export
-      </span>
-      {["CSV", "JSON", "HTML"].map((fmt) => (
-        <button
-          key={fmt}
-          className="rounded-sm border border-ledger-navy px-3 py-1 font-ledger text-sm text-ledger-navy hover:bg-ledger-navy hover:text-ledger-paper"
-        >
-          {fmt}
-        </button>
-      ))}
+    <div className="flex items-center justify-between">
+      <p className="text-2xs text-portal-mute">
+        Exports reuse the same ledger — every row stays receipt-linked.
+      </p>
+      <div className="flex items-center gap-2">
+        <span className="mr-1 text-2xs font-semibold uppercase tracking-[0.12em] text-portal-mute">
+          Export
+        </span>
+        {["CSV", "JSON", "HTML"].map((fmt) => (
+          <button
+            key={fmt}
+            disabled
+            title="Export wiring ships in M3.2"
+            className="cursor-not-allowed rounded-lg bg-white px-3.5 py-1.5 text-sm font-medium text-portal-mute ring-1 ring-portal-rule"
+          >
+            {fmt}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

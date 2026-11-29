@@ -45,3 +45,12 @@ export function generateStatement(
 ): Promise<Statement[]> {
   return invoke("generate_statement", { address, before, until });
 }
+
+/**
+ * Current point-in-time balance in SOL. The one whitelist exception to
+ * "balances are derived from the ledger" — a statement header must show
+ * the current balance (owner decision 2026-11-28, see KIMI.md §2.3).
+ */
+export function getBalance(address: string): Promise<number> {
+  return invoke("get_balance", { address });
+}

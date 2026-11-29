@@ -1,92 +1,140 @@
-import type { Statement } from "../lib/tauri";
+import { useState } from "react";
+import type { LedgerEntry, Statement } from "../lib/tauri";
+import { fmtDate, fmtPeriod, fmtSignedSol, fmtSol, truncSig } from "../lib/format";
 
-const columns = ["Date", "Description", "Debit", "Credit", "Balance", "Receipt"];
+const KIND_META: Record<LedgerEntry["kind"], { label: string; chip: string }> = {
+  TransferIn: {
+    label: "Transfer in",
+    chip: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  },
+  TransferOut: {
+    label: "Transfer out",
+    chip: "bg-rose-50 text-rose-700 ring-rose-200",
+  },
+  Swap: { label: "Swap", chip: "bg-violet-50 text-violet-700 ring-violet-200" },
+  NftSale: { label: "NFT sale", chip: "bg-sky-50 text-sky-700 ring-sky-200" },
+  NftPurchase: {
+    label: "NFT purchase",
+    chip: "bg-amber-50 text-amber-700 ring-amber-200",
+  },
+  Fee: { label: "Fee", chip: "bg-gray-100 text-gray-500 ring-gray-200" },
+  Unclassified: {
+    label: "Unclassified",
+    chip: "bg-amber-50/70 text-amber-800 ring-amber-200",
+  },
+};
 
-function fmt(ts: number): string {
-  return new Date(ts * 1000).toISOString().slice(0, 10);
+function Receipt({ signature }: { signature: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      title={`Signature ${signature} — click to copy`}
+      onClick={() => {
+        navigator.clipboard.writeText(signature).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1200);
+        });
+      }}
+      className="rounded px-1.5 py-0.5 font-mono text-2xs text-portal-mute transition hover:bg-portal-bg hover:text-portal-ink"
+    >
+      {copied ? "copied ✓" : truncSig(signature)}
+    </button>
+  );
 }
 
-function sol(n: number, signed: boolean): string {
-  const v = signed && n > 0 ? `+${n.toFixed(9)}` : n.toFixed(9);
-  return v.replace(/\.?0+$/, "");
-}
-
-export default function StatementTable({ statements }: { statements: Statement[] }) {
-  if (statements.length === 0) {
+/**
+ * The statement paper: one monthly period as a bank ledger table.
+ * Every row is receipt-linked (signature = the on-chain evidence).
+ */
+export default function StatementTable({ statement }: { statement: Statement | null }) {
+  if (!statement) {
     return (
-      <table className="w-full border-collapse font-ledger text-sm">
+      <div className="rounded-2xl bg-portal-card px-6 py-16 text-center shadow-card">
+        <p className="text-sm font-medium text-portal-sub">No statement generated yet</p>
+        <p className="mt-1 text-2xs text-portal-mute">
+          Paste a Solana address above to build a bank-grade ledger from on-chain receipts.
+        </p>
+      </div>
+    );
+  }
+
+  const { period, entries, open_balance_partial } = statement;
+
+  return (
+    <section className="overflow-hidden rounded-2xl bg-portal-card shadow-card">
+      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-portal-rule px-6 pt-5 pb-4">
+        <h2 className="text-[15px] font-semibold tracking-tight">
+          {fmtPeriod(period.year, period.month)}
+        </h2>
+        <p className="text-2xs text-portal-mute">
+          {entries.length} transaction{entries.length === 1 ? "" : "s"}
+          {open_balance_partial && (
+            <span className="ml-1.5 text-amber-600">
+              · window starts mid-period — open balance is a partial ledger read
+            </span>
+          )}
+        </p>
+      </header>
+
+      <table className="w-full border-collapse text-sm">
         <thead>
-          <tr className="border-b-2 border-ledger-navy text-left">
-            {columns.map((c) => (
-              <th key={c} className="py-2 pr-4 text-xs uppercase tracking-widest text-ledger-navy">
+          <tr className="border-b border-portal-rule text-left">
+            {["Date", "Description", "Amount", "Balance", "Receipt"].map((c) => (
+              <th
+                key={c}
+                className="px-6 py-2.5 text-2xs font-semibold uppercase tracking-[0.12em] text-portal-mute first:pl-6"
+              >
                 {c}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td colSpan={columns.length} className="py-8 text-center text-ledger-rule">
-              No statement generated yet — paste an address above.
-            </td>
-          </tr>
+          {entries.map((e) => (
+            <tr
+              key={e.signature}
+              className="border-b border-portal-rule/60 transition-colors last:border-0 hover:bg-portal-bg/60"
+            >
+              <td className="tnum whitespace-nowrap px-6 py-3 font-mono text-2xs text-portal-sub">
+                {fmtDate(e.timestamp)}
+              </td>
+              <td className="max-w-[380px] px-6 py-3">
+                <span
+                  className={`mr-2 inline-block rounded-md px-1.5 py-0.5 align-middle text-2xs font-medium ring-1 ${KIND_META[e.kind].chip}`}
+                >
+                  {KIND_META[e.kind].label}
+                </span>
+                <span className="text-portal-ink">{e.description}</span>
+                {e.amount_tokens.length > 0 && (
+                  <span className="mt-0.5 block text-2xs text-portal-mute">
+                    {e.amount_tokens
+                      .map((t) => `${t.amount} ${t.symbol ?? `${t.mint.slice(0, 4)}…`}`)
+                      .join(" · ")}
+                  </span>
+                )}
+              </td>
+              <td
+                className={`tnum whitespace-nowrap px-6 py-3 text-right font-medium ${
+                  e.amount_sol > 0
+                    ? "text-emerald-600"
+                    : e.amount_sol < 0
+                      ? "text-portal-ink"
+                      : "text-portal-mute"
+                }`}
+              >
+                {fmtSignedSol(e.amount_sol)}
+                <span className="ml-1 text-2xs font-normal text-portal-mute">SOL</span>
+              </td>
+              <td className="tnum whitespace-nowrap px-6 py-3 text-right text-portal-sub">
+                {fmtSol(e.balance_after_sol)}
+              </td>
+              <td className="px-6 py-3 text-right">
+                <Receipt signature={e.signature} />
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
-    );
-  }
-
-  return (
-    <div className="space-y-8">
-      {statements.map((s) => (
-        <section key={`${s.period.year}-${s.period.month}`}>
-          <div className="flex items-baseline justify-between border-b border-ledger-rule pb-1 font-ledger text-sm">
-            <h2 className="text-ledger-navy">
-              Statement period {s.period.year}-{String(s.period.month).padStart(2, "0")}
-            </h2>
-            <p className="text-xs text-ledger-rule">
-              Open {sol(s.open_balance_sol, false)}
-              {s.open_balance_partial ? " (partial — ledger starts within period)" : ""} → Close{" "}
-              {sol(s.close_balance_sol, false)} SOL
-            </p>
-          </div>
-          <table className="w-full border-collapse font-ledger text-sm">
-            <thead>
-              <tr className="border-b-2 border-ledger-navy text-left">
-                {columns.map((c) => (
-                  <th key={c} className="py-2 pr-4 text-xs uppercase tracking-widest text-ledger-navy">
-                    {c}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {s.entries.map((e) => (
-                <tr key={e.signature} className="border-b border-ledger-rule/60">
-                  <td className="py-1.5 pr-4">{fmt(e.timestamp)}</td>
-                  <td className="py-1.5 pr-4">
-                    {e.description}
-                    {e.amount_tokens.length > 0 && (
-                      <span className="ml-2 text-xs text-ledger-rule">
-                        {e.amount_tokens
-                          .map((t) => `${t.amount} ${t.symbol ?? `${t.mint.slice(0, 4)}…mint`}`)
-                          .join("; ")}
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-1.5 pr-4 text-right tabular-nums">
-                    {e.amount_sol < 0 ? sol(-e.amount_sol, false) : ""}
-                  </td>
-                  <td className="py-1.5 pr-4 text-right tabular-nums">
-                    {e.amount_sol >= 0 ? sol(e.amount_sol, false) : ""}
-                  </td>
-                  <td className="py-1.5 pr-4 text-right tabular-nums">{sol(e.balance_after_sol, false)}</td>
-                  <td className="py-1.5 text-xs text-ledger-rule">{e.signature.slice(0, 12)}…</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ))}
-    </div>
+    </section>
   );
 }

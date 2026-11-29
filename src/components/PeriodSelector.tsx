@@ -1,16 +1,42 @@
-export default function PeriodSelector() {
+import type { Statement } from "../lib/tauri";
+import { fmtPeriod } from "../lib/format";
+
+interface Props {
+  statements: Statement[];
+  activeIndex: number;
+  onSelect: (index: number) => void;
+}
+
+/**
+ * Statement-period tabs, one per monthly period in the ledger window.
+ * Chronological order; the newest period is selected by default.
+ */
+export default function PeriodSelector({ statements, activeIndex, onSelect }: Props) {
+  if (statements.length === 0) return null;
+
   return (
-    <div className="flex items-center justify-between py-4 font-ledger text-sm">
-      <span className="text-ledger-navy">Statement period</span>
-      <div className="flex gap-2">
-        <button className="rounded-sm border border-ledger-rule px-3 py-1 hover:bg-ledger-rule/40">
-          Previous
-        </button>
-        <span className="px-2 py-1">2026-11</span>
-        <button className="rounded-sm border border-ledger-rule px-3 py-1 hover:bg-ledger-rule/40">
-          Next
-        </button>
-      </div>
+    <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Statement periods">
+      {statements.map((s, i) => {
+        const active = i === activeIndex;
+        return (
+          <button
+            key={`${s.period.year}-${s.period.month}`}
+            role="tab"
+            aria-selected={active}
+            onClick={() => onSelect(i)}
+            className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
+              active
+                ? "bg-portal-navy text-white shadow-card"
+                : "bg-white text-portal-sub ring-1 ring-portal-rule hover:text-portal-ink hover:ring-portal-mute"
+            }`}
+          >
+            {fmtPeriod(s.period.year, s.period.month)}
+            <span className={`tnum ml-2 text-2xs ${active ? "text-white/50" : "text-portal-mute"}`}>
+              {s.entries.length} tx
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

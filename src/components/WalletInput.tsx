@@ -1,63 +1,65 @@
-import { useState } from "react";
-import { validateAddress, generateStatement, type Statement } from "../lib/tauri";
+import { forwardRef, useState } from "react";
 
 interface Props {
-  onResult: (statements: Statement[]) => void;
-  onError: (message: string) => void;
+  onLookup: (address: string, fullHistory: boolean) => void;
+  busy: boolean;
 }
 
-export default function WalletInput({ onResult, onError }: Props) {
+/**
+ * The only input the whole product takes. Rendered prominently in the
+ * empty state and on demand via the sidebar / top bar. Defaults to a
+ * 90-day window: the Enhanced Transactions decode is metered per
+ * transaction, so unbounded history on a hot wallet burns real credits
+ * (see PROGRESS 2026-11-28). Full history is an explicit opt-in.
+ */
+const WalletInput = forwardRef<HTMLInputElement, Props>(function WalletInput(
+  { onLookup, busy },
+  ref
+) {
   const [address, setAddress] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [fullHistory, setFullHistory] = useState(false);
 
-  async function submit() {
-    onError("");
-    try {
-      await validateAddress(address);
-    } catch (e) {
-      onError(String(e));
-      return;
-    }
-    setBusy(true);
-    try {
-      // Unbounded fetch for now; the period selector will pass a window
-      // once M3.1 lands.
-      onResult(await generateStatement(address.trim()));
-    } catch (e) {
-      onError(String(e));
-    } finally {
-      setBusy(false);
-    }
+  function submit() {
+    if (!busy && address.trim()) onLookup(address.trim(), fullHistory);
   }
 
   return (
-    <div className="border-b border-ledger-rule pb-4">
-      <label
-        htmlFor="wallet"
-        className="font-ledger text-xs uppercase tracking-widest text-ledger-navy"
-      >
-        Wallet address
-      </label>
-      <div className="mt-2 flex gap-2">
+    <div>
+      <div className="flex gap-2">
         <input
-          id="wallet"
+          ref={ref}
           value={address}
           onChange={(e) => setAddress(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && !busy && submit()}
-          placeholder="Paste a Solana address (mainnet or devnet)"
-          className="w-full rounded-sm border border-ledger-rule bg-white px-3 py-2 font-ledger text-sm"
+          onKeyDown={(e) => e.key === "Enter" && submit()}
+          placeholder="Paste a Solana address — mainnet or devnet"
+          spellCheck={false}
+          className="w-full rounded-xl border border-portal-rule bg-white px-4 py-3 font-mono text-sm text-portal-ink placeholder:text-portal-mute focus:border-solana-purple focus:outline-none focus:ring-4 focus:ring-solana-purple/10"
         />
         <button
           onClick={submit}
-          disabled={busy}
-          className="rounded-sm bg-ledger-navy px-4 py-2 font-ledger text-sm text-ledger-paper hover:bg-ledger-navyDeep disabled:opacity-50"
+          disabled={busy || !address.trim()}
+          className="shrink-0 rounded-xl bg-portal-navy px-5 py-3 text-sm font-semibold text-white transition hover:bg-portal-navyHi disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {busy ? "Fetching…" : "Generate statement"}
+          {busy ? "Generating…" : "Generate statement"}
         </button>
       </div>
-      <p className="mt-2 font-ledger text-xs text-ledger-rule">
-        Read-only. No keys, no signing — the address is the only input.
-      </p>
+      <div className="mt-2 flex items-center gap-4">
+        <label className="flex cursor-pointer items-center gap-1.5 text-2xs text-portal-sub">
+          <input
+            type="checkbox"
+            checked={fullHistory}
+            onChange={(e) => setFullHistory(e.target.checked)}
+            className="h-3.5 w-3.5 rounded border-portal-rule accent-solana-purple"
+          />
+          Full history
+          <span className="text-portal-mute">(slow — metered per transaction)</span>
+        </label>
+        <p className="text-2xs text-portal-mute">
+          Default window: last 90 days. Read-only — no keys, no signing.
+        </p>
+      </div>
     </div>
   );
-}
+});
+
+export default WalletInput;
