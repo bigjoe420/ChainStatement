@@ -4,8 +4,9 @@
 use tauri::State;
 
 use crate::config::AppConfig;
+use crate::demo;
 use crate::ledger;
-use crate::provider::HeliusProvider;
+use crate::provider::{DecodedTransaction, HeliusProvider};
 use crate::statement::{self, Statement};
 
 /// Shared application state. If config loading failed (e.g. no
@@ -40,6 +41,14 @@ impl AppState {
 #[tauri::command]
 pub async fn ping() -> Result<String, String> {
     Ok("pong".to_string())
+}
+
+/// Demo modes (M3.3): an embedded, network-free statement bundle.
+/// `kind` is "devnet-fixture" | "mainnet-sample". Pure local parse —
+/// no provider, no config, zero metered calls; works without an API key.
+#[tauri::command]
+pub async fn load_demo(kind: String) -> Result<demo::DemoBundle, String> {
+    demo::load_demo(&kind)
 }
 
 #[tauri::command]
@@ -179,10 +188,23 @@ pub async fn generate_statement(
         })
         .collect();
 
+    Ok(statements_from_decoded(&address, &decoded, &meta))
+}
+
+/// Normalize decoded txs into statements: wallet-perspective entries,
+/// DAS symbol enrichment for unknown mints, derived running balances,
+/// monthly periods. The single pipeline tail shared by `generate_statement`
+/// and the demo-fixture regeneration in `tests/demo_fixtures.rs` — keep
+/// them in sync through THIS function, never by copying.
+pub fn statements_from_decoded(
+    address: &str,
+    decoded: &[DecodedTransaction],
+    meta: &std::collections::HashMap<String, (Option<String>, Option<u8>)>,
+) -> Vec<Statement> {
     let mut entries: Vec<ledger::LedgerEntry> = decoded
         .iter()
         .map(|tx| {
-            let mut e = ledger::normalize_for_wallet(tx, &address);
+            let mut e = ledger::normalize_for_wallet(tx, address);
             for d in &mut e.amount_tokens {
                 if d.symbol.is_none() {
                     if let Some((sym, _)) = meta.get(&d.mint) {
@@ -195,5 +217,5 @@ pub async fn generate_statement(
         .collect();
 
     entries = ledger::derive_running_balances(entries);
-    Ok(statement::build_statements(&address, entries))
+    statement::build_statements(address, entries)
 }

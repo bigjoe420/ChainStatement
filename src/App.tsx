@@ -5,7 +5,7 @@ import AccountSummary from "./components/AccountSummary";
 import PeriodSelector from "./components/PeriodSelector";
 import StatementTable from "./components/StatementTable";
 import ExportBar from "./components/ExportBar";
-import { generateStatement, getBalance, validateAddress, type Statement } from "./lib/tauri";
+import { generateStatement, getBalance, loadDemo, validateAddress, type DemoBundle, type Statement } from "./lib/tauri";
 import logomark from "./assets/brand/solana-logomark.svg";
 
 export default function App() {
@@ -15,10 +15,12 @@ export default function App() {
   const [balance, setBalance] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [demo, setDemo] = useState<DemoBundle | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const lookup = useCallback(async (addr: string, fullHistory: boolean) => {
     setError("");
+    setDemo(null);
     try {
       await validateAddress(addr);
     } catch (e) {
@@ -54,6 +56,26 @@ export default function App() {
 
   const focusLookup = useCallback(() => inputRef.current?.focus(), []);
 
+  // Demo modes (M3.3): an embedded snapshot — instant, zero network, works
+  // without an API key. The demo stays visibly labeled the whole session.
+  const openDemo = useCallback(async (kind: string) => {
+    setError("");
+    setBusy(true);
+    try {
+      const bundle = await loadDemo(kind);
+      setAddress(bundle.address);
+      setStatements(bundle.statements);
+      setActiveIndex(Math.max(0, bundle.statements.length - 1));
+      setBalance(bundle.balance_sol);
+      setDemo(bundle);
+    } catch (e) {
+      setDemo(null);
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   return (
     <div className="flex h-screen overflow-hidden">
       <Sidebar account={address} onNewLookup={focusLookup} />
@@ -79,6 +101,23 @@ export default function App() {
                   <p className="mt-3 text-sm font-medium text-rose-600">{error}</p>
                 )}
               </div>
+              <div className="mt-6 flex items-center gap-3">
+                <span className="text-2xs text-portal-mute">No wallet handy? Open a demo:</span>
+                <button
+                  onClick={() => openDemo("devnet-fixture")}
+                  disabled={busy}
+                  className="rounded-lg bg-white px-3 py-1.5 text-2xs font-semibold text-portal-sub ring-1 ring-portal-rule transition hover:text-portal-ink hover:ring-portal-mute disabled:opacity-50"
+                >
+                  Devnet fixture
+                </button>
+                <button
+                  onClick={() => openDemo("mainnet-sample")}
+                  disabled={busy}
+                  className="rounded-lg bg-white px-3 py-1.5 text-2xs font-semibold text-portal-sub ring-1 ring-portal-rule transition hover:text-portal-ink hover:ring-portal-mute disabled:opacity-50"
+                >
+                  Mainnet sample
+                </button>
+              </div>
             </div>
           </div>
         ) : (
@@ -91,13 +130,24 @@ export default function App() {
               </div>
               <div className="flex items-center gap-2">
                 <span className="rounded-full bg-white px-3 py-1 text-2xs font-semibold uppercase tracking-[0.1em] text-portal-sub ring-1 ring-portal-rule">
-                  Mainnet-beta
+                  {demo?.network ?? "Mainnet-beta"}
                 </span>
                 <span className="rounded-full bg-emerald-50 px-3 py-1 text-2xs font-semibold uppercase tracking-[0.1em] text-emerald-700 ring-1 ring-emerald-200">
                   Read-only
                 </span>
+                {demo && (
+                  <span className="rounded-full bg-amber-50 px-3 py-1 text-2xs font-semibold uppercase tracking-[0.1em] text-amber-700 ring-1 ring-amber-200">
+                    Demo
+                  </span>
+                )}
               </div>
             </div>
+
+            {demo && (
+              <p className="text-2xs leading-relaxed text-amber-700">
+                {demo.label} · snapshot {new Date(demo.captured_at_unix * 1000).toLocaleDateString()}. {demo.provenance}
+              </p>
+            )}
 
             {error && (
               <div className="rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-medium text-rose-700 ring-1 ring-rose-200">
@@ -109,6 +159,9 @@ export default function App() {
               address={address}
               balance={balance}
               period={statements[activeIndex] ?? null}
+              snapshotDate={
+                demo ? new Date(demo.captured_at_unix * 1000).toLocaleDateString() : null
+              }
             />
             <PeriodSelector
               statements={statements}

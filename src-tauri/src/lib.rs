@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod config;
+pub mod demo;
 pub mod ledger;
 pub mod provider;
 pub mod statement;
@@ -26,6 +27,7 @@ pub fn run() {
             commands::get_balance,
             commands::generate_statement,
             commands::export_statement,
+            commands::load_demo,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ChainStatement");

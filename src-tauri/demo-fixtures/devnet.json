@@ -1,0 +1,207 @@
+{
+  "label": "Devnet fixture",
+  "network": "devnet",
+  "address": "Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK",
+  "balance_sol": 9.759791783,
+  "captured_at_unix": 1795941534,
+  "provenance": "Synthetic devnet fixture — the live-verified shape corpus (test-fixtures/decoded-shapes.json) plus the owner-wallet capture, re-homed onto a demo address. Generated offline; no network calls.",
+  "statements": [
+    {
+      "address": "Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK",
+      "period": {
+        "year": 2026,
+        "month": 10
+      },
+      "open_balance_sol": 0.0,
+      "close_balance_sol": -1.500015,
+      "entries": [
+        {
+          "timestamp": 1792065600,
+          "slot": 473869000,
+          "signature": "2cD8fE1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF3g",
+          "kind": "Fee",
+          "description": "DwdrYTtTWHfnfJBiN2RH6EgPbquDQLjZTfTwpykPEq1g transferred 0.9 SOL to 9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z.",
+          "amount_sol": -5e-6,
+          "amount_tokens": [],
+          "fee_sol": 5e-6,
+          "balance_after_sol": -5e-6
+        },
+        {
+          "timestamp": 1792497600,
+          "slot": 473912400,
+          "signature": "3oQTUdJ6Qi9gA7pWq2VbLkXcRmYdEhFnGsJz4tKuP1BwN8sHfC5aD6gEiM7jN8oPqR2sT4uV9xY1zA3bC5dE7fG9hJ1kL3m",
+          "kind": "TransferOut",
+          "description": "Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK transferred 1.5 SOL to 9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z.",
+          "amount_sol": -1.500005,
+          "amount_tokens": [],
+          "fee_sol": 5e-6,
+          "balance_after_sol": -1.50001
+        },
+        {
+          "timestamp": 1792929600,
+          "slot": 473955800,
+          "signature": "3dE9gH1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF3gH",
+          "kind": "Fee",
+          "description": "Unknown activity involving DwdrYTtTWHfnfJBiN2RH6EgPbquDQLjZTfTwpykPEq1g.",
+          "amount_sol": -5e-6,
+          "amount_tokens": [],
+          "fee_sol": 5e-6,
+          "balance_after_sol": -1.500015
+        }
+      ],
+      "open_balance_partial": false
+    },
+    {
+      "address": "Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK",
+      "period": {
+        "year": 2026,
+        "month": 11
+      },
+      "open_balance_sol": -1.500015,
+      "close_balance_sol": 9.859806783,
+      "entries": [
+        {
+          "timestamp": 1793880000,
+          "slot": 474058300,
+          "signature": "4sVWcEfGhJ2kL4mN6pQ8rS1tU3vX5yZ7aB9cD1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5o",
+          "kind": "TransferIn",
+          "description": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z transferred 250 USDC to Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK.",
+          "amount_sol": -5e-6,
+          "amount_tokens": [
+            {
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "symbol": "USDC",
+              "amount": 250.0
+            }
+          ],
+          "fee_sol": 5e-6,
+          "balance_after_sol": -1.5000200000000001
+        },
+        {
+          "timestamp": 1794312000,
+          "slot": 474101700,
+          "signature": "5tXyD1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF3gH5iJ",
+          "kind": "TransferOut",
+          "description": "Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK transferred 75000 BONK to 9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z.",
+          "amount_sol": -5e-6,
+          "amount_tokens": [
+            {
+              "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+              "symbol": null,
+              "amount": -75000.0
+            }
+          ],
+          "fee_sol": 5e-6,
+          "balance_after_sol": -1.5000250000000002
+        },
+        {
+          "timestamp": 1794744000,
+          "slot": 474145100,
+          "signature": "6uV2zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC",
+          "kind": "Swap",
+          "description": "Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK swapped 1 SOL for 220 USDC.",
+          "amount_sol": -1.000005,
+          "amount_tokens": [
+            {
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "symbol": "USDC",
+              "amount": 220.0
+            }
+          ],
+          "fee_sol": 5e-6,
+          "balance_after_sol": -2.50003
+        },
+        {
+          "timestamp": 1795176000,
+          "slot": 474188500,
+          "signature": "7wX4aB9cD1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD",
+          "kind": "NftSale",
+          "description": "Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK sold an NFT for 12.5 SOL.",
+          "amount_sol": 12.499995,
+          "amount_tokens": [],
+          "fee_sol": 5e-6,
+          "balance_after_sol": 9.999965
+        },
+        {
+          "timestamp": 1795608000,
+          "slot": 474231900,
+          "signature": "8yZ5bC1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1e",
+          "kind": "Unclassified",
+          "description": "Unknown activity involving Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK.",
+          "amount_sol": -0.15001000000000003,
+          "amount_tokens": [],
+          "fee_sol": 0.00001,
+          "balance_after_sol": 9.849955
+        },
+        {
+          "timestamp": 1795685588,
+          "slot": 474099264,
+          "signature": "3j3Eq4vwrAzb4EF7KXrszwHotYhbAPRD2egXuWb29Jg3M5U3iJBoLvXcvokb1qL5GiYro6G8Vo5K9eFe2neYxnQK",
+          "kind": "TransferIn",
+          "description": "FpwQQhQQoEaVu3WU2qZMfF1hx48YyfwsLoRgXG83E99Q transferred 0.005239843 SOL to Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK.",
+          "amount_sol": 0.005231843,
+          "amount_tokens": [],
+          "fee_sol": 8e-6,
+          "balance_after_sol": 9.855186843
+        },
+        {
+          "timestamp": 1795685785,
+          "slot": 474100186,
+          "signature": "4KXVF3zkJvtWW4anJc7QWgGzytzWvBuRgq2XXEaMFNNzVd4yAC5ktdeZAcBuznidLgAe3cNv1EpkJyJ1BpAw8nXL",
+          "kind": "TransferIn",
+          "description": "DwdrYTtTWHfnfJBiN2RH6EgPbquDQLjZTfTwpykPEq1g transferred 0.00463 SOL to Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK.",
+          "amount_sol": 0.0046199399999999995,
+          "amount_tokens": [],
+          "fee_sol": 0.00001006,
+          "balance_after_sol": 9.859806783
+        }
+      ],
+      "open_balance_partial": false
+    },
+    {
+      "address": "Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK",
+      "period": {
+        "year": 2026,
+        "month": 12
+      },
+      "open_balance_sol": 9.859806783,
+      "close_balance_sol": 9.759791783,
+      "entries": [
+        {
+          "timestamp": 1796472000,
+          "slot": 474318700,
+          "signature": "9aB6cD1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF",
+          "kind": "Fee",
+          "description": "Unknown activity involving Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK.",
+          "amount_sol": -5e-6,
+          "amount_tokens": [],
+          "fee_sol": 5e-6,
+          "balance_after_sol": 9.859801783
+        },
+        {
+          "timestamp": 1796904000,
+          "slot": 474362100,
+          "signature": "1bC7dE1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF3",
+          "kind": "Unclassified",
+          "description": "Demo7kRzXhX4v2QpN9mLwE3cT5bY8aU1dF6gH4jK transferred 0.5 SOL.",
+          "amount_sol": -5e-6,
+          "amount_tokens": [],
+          "fee_sol": 5e-6,
+          "balance_after_sol": 9.859796783
+        },
+        {
+          "timestamp": 1797336000,
+          "slot": 474405500,
+          "signature": "4fG0iJ1eF3gH5iJ7kL9mN1oP3qR5sT7uV9xY1zA3bC5dE7fG9hJ1kL3mN5oP7qR9sT1uV3wX5yZ7aB9cD1eF3gH5",
+          "kind": "Unclassified",
+          "description": "Unclassified on-chain activity",
+          "amount_sol": -0.10000500000000001,
+          "amount_tokens": [],
+          "fee_sol": 5e-6,
+          "balance_after_sol": 9.759791783
+        }
+      ],
+      "open_balance_partial": false
+    }
+  ]
+}

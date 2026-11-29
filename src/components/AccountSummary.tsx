@@ -8,6 +8,11 @@ interface Props {
   balance: number | null;
   /** The currently selected statement period, if any. */
   period: Statement | null;
+  /**
+   * When set (demo modes), the balance is a committed snapshot, not a
+   * live read — the label must say so. Value is the capture date.
+   */
+  snapshotDate?: string | null;
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -32,7 +37,7 @@ function CopyButton({ text }: { text: string }) {
  * live getBalance read (point-in-time, owner-approved); period open/close
  * stay ledger-derived.
  */
-export default function AccountSummary({ address, balance, period }: Props) {
+export default function AccountSummary({ address, balance, period, snapshotDate }: Props) {
   const activity = period
     ? {
         count: period.entries.length,
@@ -74,7 +79,9 @@ export default function AccountSummary({ address, balance, period }: Props) {
             )}
           </p>
           <p className="mt-2 text-2xs font-medium uppercase tracking-[0.14em] text-white/35">
-            Current balance · live read
+            {snapshotDate
+              ? `Snapshot balance · ${snapshotDate}`
+              : "Current balance · live read"}
           </p>
         </div>
 

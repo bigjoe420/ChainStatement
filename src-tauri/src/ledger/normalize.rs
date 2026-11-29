@@ -21,7 +21,7 @@ pub fn normalize_for_wallet(tx: &DecodedTransaction, wallet: &str) -> LedgerEntr
         }
     }
 
-    let mut token_deltas: Vec<TokenDelta> = tx
+    let token_deltas: Vec<TokenDelta> = tx
         .token_transfers
         .iter()
         .filter_map(|tt| token_delta_for_wallet(tt, wallet))

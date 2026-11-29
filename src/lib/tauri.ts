@@ -34,6 +34,21 @@ export interface Statement {
   open_balance_partial: boolean;
 }
 
+/**
+ * A self-contained demo bundle (M3.3): embedded snapshot statements plus
+ * header balance and provenance. Rendered exactly like a live statement,
+ * but it cost zero network calls — the UI must say so.
+ */
+export interface DemoBundle {
+  label: string;
+  network: string;
+  address: string;
+  balance_sol: number;
+  captured_at_unix: number;
+  provenance: string;
+  statements: Statement[];
+}
+
 export function validateAddress(address: string): Promise<boolean> {
   return invoke("validate_address", { address });
 }
@@ -61,4 +76,13 @@ export function getBalance(address: string): Promise<number> {
  */
 export function exportStatement(statement: Statement, format: string): Promise<string> {
   return invoke("export_statement", { statement, format });
+}
+
+/**
+ * Demo modes (M3.3): `kind` is "devnet-fixture" | "mainnet-sample".
+ * Pure local parse of an embedded snapshot — no provider, no API key,
+ * zero metered calls.
+ */
+export function loadDemo(kind: string): Promise<DemoBundle> {
+  return invoke("load_demo", { kind });
 }
