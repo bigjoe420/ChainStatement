@@ -61,6 +61,68 @@ pub async fn get_balance(state: State<'_, AppState>, address: String) -> Result<
         .map_err(|e| e.to_string())
 }
 
+/// Export one statement period to a file the user can actually find.
+/// `format` is "csv" | "json" | "html". The file is written to
+/// `Documents/ChainStatement/` (falling back to the app-data exports dir)
+/// and the absolute path comes back — no save dialog, no dead ends, and
+/// nothing metered: the statement was already computed.
+#[tauri::command]
+pub async fn export_statement(
+    statement: Statement,
+    format: String,
+) -> Result<String, String> {
+    let (content, ext) = match format.as_str() {
+        "csv" => (
+            statement::to_csv(&statement.entries).map_err(|e| e.to_string())?,
+            "csv",
+        ),
+        "json" => (
+            statement::to_json(&statement).map_err(|e| e.to_string())?,
+            "json",
+        ),
+        "html" => (
+            statement::to_html(&statement).map_err(|e| e.to_string())?,
+            "html",
+        ),
+        other => return Err(format!("unknown export format: {other}")),
+    };
+
+    let dir = export_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create export dir: {e}"))?;
+    let filename = format!(
+        "chainstatement-{}-{:04}-{:02}.{ext}",
+        &statement.address[..statement.address.len().min(6)],
+        statement.period.year,
+        statement.period.month,
+    );
+    let path = dir.join(filename);
+    std::fs::write(&path, content).map_err(|e| format!("cannot write export: {e}"))?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+fn export_dir() -> std::path::PathBuf {
+    // Prefer the user's Documents (most discoverable). OneDrive-redirected
+    // machines keep %USERPROFILE%\Documents as a real dir or junction; fall
+    // back through OneDrive's own env, then to the app-data area.
+    if let Ok(home) = std::env::var("USERPROFILE") {
+        let docs = std::path::Path::new(&home).join("Documents").join("ChainStatement");
+        if docs.exists() || std::env::var("OneDrive").is_err() {
+            return docs;
+        }
+    }
+    if let Ok(od) = std::env::var("OneDrive") {
+        let docs = std::path::Path::new(&od).join("Documents").join("ChainStatement");
+        if docs.exists() {
+            return docs;
+        }
+    }
+    std::env::var("APPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("ChainStatement")
+        .join("exports")
+}
+
 /// The core flow, one call: paginated history → batch decode → ledger
 /// normalization → derived balances → monthly statements.
 ///

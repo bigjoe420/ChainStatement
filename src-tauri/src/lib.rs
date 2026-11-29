@@ -25,6 +25,7 @@ pub fn run() {
             commands::validate_address,
             commands::get_balance,
             commands::generate_statement,
+            commands::export_statement,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ChainStatement");

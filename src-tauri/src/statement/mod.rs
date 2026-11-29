@@ -5,10 +5,12 @@ pub use export::*;
 pub use periods::*;
 
 use crate::ledger::LedgerEntry;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// A bank statement: one period, open/close balances, ledger rows.
-#[derive(Debug, Clone, Serialize)]
+/// Deserialize so the frontend can hand the viewed statement back for
+/// export without recomputing (recompute would re-bill metered history).
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Statement {
     pub address: String,
     pub period: StatementPeriod,

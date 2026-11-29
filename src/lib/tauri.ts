@@ -54,3 +54,11 @@ export function generateStatement(
 export function getBalance(address: string): Promise<number> {
   return invoke("get_balance", { address });
 }
+
+/**
+ * Export the viewed statement period to a file (csv | json | html).
+ * Returns the absolute file path the backend wrote.
+ */
+export function exportStatement(statement: Statement, format: string): Promise<string> {
+  return invoke("export_statement", { statement, format });
+}

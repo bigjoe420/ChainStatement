@@ -1,12 +1,12 @@
 use chrono::{DateTime, Datelike, TimeZone, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::ledger::LedgerEntry;
 
 use super::Statement;
 
 /// A calendar-month statement period.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StatementPeriod {
     pub year: i32,
     pub month: u32,

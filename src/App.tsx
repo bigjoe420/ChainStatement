@@ -116,7 +116,7 @@ export default function App() {
               onSelect={setActiveIndex}
             />
             <StatementTable statement={statements[activeIndex] ?? null} />
-            <ExportBar />
+            <ExportBar statement={statements[activeIndex] ?? null} onError={setError} />
 
             <div className="pt-2">
               <WalletInput ref={inputRef} onLookup={lookup} busy={busy} />
