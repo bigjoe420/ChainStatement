@@ -85,7 +85,17 @@ fn classify(
             } else if sol_out > 0.0 && sol_in == 0.0 && tokens.iter().all(|d| d.amount < 0.0) {
                 EntryKind::TransferOut
             } else if tx.native_transfers.is_empty() && tx.token_transfers.is_empty() {
-                EntryKind::Fee
+                // Both transfer lists empty: if the decoded type/description
+                // still claims value movement (TRANSFER/SWAP/…), the decode
+                // is incomplete — say so honestly instead of folding it
+                // silently into "Fee" (observed live: TRANSFER rows from the
+                // Enhanced API with empty native_transfers).
+                let claims_movement = matches!(tx.tx_type.as_str(), "TRANSFER" | "SWAP");
+                if claims_movement {
+                    EntryKind::Unclassified
+                } else {
+                    EntryKind::Fee
+                }
             } else {
                 EntryKind::Unclassified
             }

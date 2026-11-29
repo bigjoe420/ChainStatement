@@ -2,7 +2,7 @@ use reqwest::Client;
 use serde_json::{json, Value};
 use std::time::Duration;
 use thiserror::Error;
-use tracing::{info, warn};
+use tracing::warn;
 
 use super::types::*;
 use super::AllowedMethod;
@@ -75,26 +75,37 @@ impl HeliusProvider {
         let mut page_token: Option<String> = None;
 
         for page in 0..MAX_RETRIES * 50 {
-            let mut params = json!({
-                "address": address,
+            let mut options = json!({
+                "transactionDetails": "signatures",
                 "limit": PAGE_LIMIT,
             });
-            if let Some(b) = before {
-                params["beforeTime"] = b.into();
-            }
-            if let Some(u) = until {
-                params["untilTime"] = u.into();
+            // Time slicing goes through filters.blockTime (unix seconds),
+            // NOT beforeTime/untilTime — those names are rejected.
+            if before.is_some() || until.is_some() {
+                let mut range = serde_json::Map::new();
+                if let Some(u) = until {
+                    range.insert("gt".into(), u.into());
+                }
+                if let Some(b) = before {
+                    range.insert("lt".into(), b.into());
+                }
+                options["filters"] = json!({ "blockTime": range });
             }
             if let Some(tok) = &page_token {
-                params["paginationToken"] = tok.clone().into();
+                options["paginationToken"] = tok.clone().into();
             }
 
             let resp: Value = self
-                .rpc_call(AllowedMethod::GetTransactionsForAddress, params)
+                .rpc_call(
+                    AllowedMethod::GetTransactionsForAddress,
+                    json!([address, options]),
+                )
                 .await?;
 
+            // result.data is the page; result.paginationToken (sibling)
+            // is the cursor.
             let items: Vec<AddressTransactionItem> =
-                serde_json::from_value(resp.pointer("/result/transactions").cloned().unwrap_or(Value::Null))
+                serde_json::from_value(resp.pointer("/result/data").cloned().unwrap_or(Value::Null))
                     .unwrap_or_default();
 
             let next = resp
@@ -147,14 +158,8 @@ impl HeliusProvider {
         }
         let mut out = Vec::new();
         for chunk in mints.chunks(100) {
-            let body = json!({
-                "jsonrpc": "2.0",
-                "id": "chainstatement",
-                "method": AllowedMethod::GetAssetBatch.as_str(),
-                "params": { "ids": chunk },
-            });
             let resp: Value = self
-                .rpc_call(AllowedMethod::GetAssetBatch, body["params"].clone())
+                .rpc_call(AllowedMethod::GetAssetBatch, json!([{ "ids": chunk }]))
                 .await?;
             let assets: Vec<DasAsset> =
                 serde_json::from_value(resp.get("result").cloned().unwrap_or(Value::Null))
