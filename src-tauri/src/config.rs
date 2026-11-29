@@ -8,6 +8,13 @@ pub struct AppConfig {
     pub helius_api_key: String,
     pub rpc_base: String,
     pub enhanced_tx_base: String,
+    /// On-disk cache root for decoded transactions and DAS asset metadata.
+    /// Signature/mint-keyed chain data is immutable, so cache entries are
+    /// never invalidated — they exist to stop re-billing metered decode
+    /// calls for data we already paid for (see PROGRESS 2026-11-28 token
+    /// burn). Never in the repo; default is the OS app-data area.
+    #[serde(default)]
+    pub cache_dir: std::path::PathBuf,
 }
 
 #[derive(Debug, Error)]
@@ -30,6 +37,7 @@ impl AppConfig {
             helius_api_key,
             rpc_base: "https://mainnet.helius-rpc.com/".to_string(),
             enhanced_tx_base: "https://api.helius.xyz/v0/".to_string(),
+            cache_dir: cache_dir_from_env(),
         })
     }
 
@@ -40,6 +48,24 @@ impl AppConfig {
     pub fn enhanced_tx_url(&self) -> String {
         format!("{}transactions?api-key={}", self.enhanced_tx_base, self.helius_api_key)
     }
+}
+
+/// Cache root: explicit `CHAIN_CACHE_DIR` wins; otherwise the OS
+/// app-data area (%APPDATA% on Windows), falling back to the temp dir.
+fn cache_dir_from_env() -> std::path::PathBuf {
+    if let Ok(d) = std::env::var("CHAIN_CACHE_DIR") {
+        let d = d.trim();
+        if !d.is_empty() {
+            return std::path::PathBuf::from(d);
+        }
+    }
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        let appdata = appdata.trim();
+        if !appdata.is_empty() {
+            return std::path::PathBuf::from(appdata).join("ChainStatement").join("cache");
+        }
+    }
+    std::env::temp_dir().join("chainstatement-cache")
 }
 
 /// Minimal .env loader (KEY=VALUE lines) so we avoid pulling in a

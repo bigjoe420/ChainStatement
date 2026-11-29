@@ -55,12 +55,15 @@ pub fn build_statements(
 
     by_period
         .into_iter()
-        .map(|(period, rows)| {
+        .enumerate()
+        .map(|(i, (period, rows))| {
             let pb = crate::ledger::period_balances(&rows);
-            let partial = rows
-                .first()
-                .map(|f| f.balance_after_sol - f.amount_sol != 0.0)
-                .unwrap_or(false);
+            // The "partial" caveat only means something for the FIRST
+            // period: the ledger may start mid-month. Later periods open
+            // at whatever the wallet held — a nonzero open balance there
+            // is normal, not a window artifact (bug found live with a
+            // 25-period wallet, 2026-11-28).
+            let partial = i == 0 && pb.open != 0.0;
             Statement {
                 address: address.to_string(),
                 period,

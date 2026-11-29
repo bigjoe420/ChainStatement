@@ -12,6 +12,7 @@ pub enum AllowedMethod {
     GetAsset,
     GetAssetBatch,
     GetTokenAccounts,
+    GetBalance,
     GetSlot,
 }
 
@@ -22,6 +23,7 @@ impl AllowedMethod {
             Self::GetAsset => "getAsset",
             Self::GetAssetBatch => "getAssetBatch",
             Self::GetTokenAccounts => "getTokenAccounts",
+            Self::GetBalance => "getBalance",
             Self::GetSlot => "getSlot",
         }
     }

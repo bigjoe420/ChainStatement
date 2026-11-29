@@ -102,3 +102,36 @@ async fn live_generate_statement() {
 
     assert!(!statements.is_empty(), "expected at least one period");
 }
+
+/// Live smoke test for the statement-header balance read (whitelist
+/// addition, owner-approved 2026-11-28). Result must be a non-negative
+/// SOL amount in a sane range (≤ ~30M SOL, total current supply).
+#[tokio::test]
+#[ignore]
+async fn live_get_balance() {
+    let address = address();
+    let cfg = AppConfig::from_env().expect("HELIUS_API_KEY in .env");
+    let provider = HeliusProvider::new(cfg);
+
+    let bal = provider.get_balance(&address).await.expect("getBalance");
+    eprintln!("live balance for {}: {} SOL", address, bal);
+    assert!(bal >= 0.0, "balance must be non-negative");
+    assert!(bal <= 30_000_000.0, "balance implausibly large — unit mismatch?");
+}
+
+/// Live shape guard for DAS getAssetBatch. Helius changed the accepted
+/// params shape from array-wrapped to a bare object (verified raw,
+/// 2026-11-28 — see FRICTION_LOG F-02); this test fails loudly if it
+/// changes again.
+#[tokio::test]
+#[ignore]
+async fn live_get_asset_batch() {
+    let cfg = AppConfig::from_env().expect("HELIUS_API_KEY in .env");
+    let provider = HeliusProvider::new(cfg);
+    let assets = provider
+        .get_asset_batch(&["So11111111111111111111111111111111111111112".to_string()])
+        .await
+        .expect("getAssetBatch");
+    assert_eq!(assets.len(), 1, "wrapped SOL asset expected");
+    assert_eq!(assets[0].id, "So11111111111111111111111111111111111111112");
+}

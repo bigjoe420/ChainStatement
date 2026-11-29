@@ -50,6 +50,17 @@ pub async fn validate_address(address: String) -> Result<bool, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Current SOL balance for the header account card. Point-in-time read,
+/// owner-approved whitelist addition — see `HeliusProvider::get_balance`.
+#[tauri::command]
+pub async fn get_balance(state: State<'_, AppState>, address: String) -> Result<f64, String> {
+    state
+        .provider()?
+        .get_balance(&address)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// The core flow, one call: paginated history → batch decode → ledger
 /// normalization → derived balances → monthly statements.
 ///

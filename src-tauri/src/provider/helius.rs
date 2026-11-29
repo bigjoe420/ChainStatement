@@ -2,7 +2,7 @@ use reqwest::Client;
 use serde_json::{json, Value};
 use std::time::Duration;
 use thiserror::Error;
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::types::*;
 use super::AllowedMethod;
@@ -115,6 +115,15 @@ impl HeliusProvider {
 
             out.extend(items);
 
+            // Metered-endpoint observability: an unbounded hot-wallet
+            // history can page for a long time — make that visible.
+            info!(
+                page,
+                total = out.len(),
+                has_more = next.as_deref().map(|t| !t.is_empty()).unwrap_or(false),
+                "history page fetched"
+            );
+
             match next {
                 Some(tok) if !tok.is_empty() => {
                     page_token = Some(tok);
@@ -130,25 +139,69 @@ impl HeliusProvider {
 
     /// Batch-decode signatures into human-readable transactions via the
     /// Enhanced Transactions API.
+    ///
+    /// Metered-burn guard: every decoded tx is written to the on-disk
+    /// signature cache (chain data is immutable — a signature's decode
+    /// never changes), so repeat lookups never re-bill the same
+    /// signature. Only cache misses hit the API.
     pub async fn decode_transactions(
         &self,
         signatures: &[String],
     ) -> Result<Vec<DecodedTransaction>, ProviderError> {
-        let mut out = Vec::new();
-        for chunk in signatures.chunks(DECODE_BATCH) {
+        let cache = &self.config.cache_dir;
+
+        // Split into cache hits and misses, preserving request order.
+        let mut fetched: std::collections::HashMap<String, DecodedTransaction> =
+            std::collections::HashMap::new();
+        let mut missing: Vec<String> = Vec::new();
+        for sig in signatures {
+            match cache_read::<DecodedTransaction>(cache, "decode", sig) {
+                Some(tx) => {
+                    fetched.insert(sig.clone(), tx);
+                }
+                None => missing.push(sig.clone()),
+            }
+        }
+
+        if missing.is_empty() {
+            info!(
+                cached = signatures.len(),
+                "decode cache: full hit — zero metered decode calls"
+            );
+        } else {
+            info!(
+                cached = signatures.len() - missing.len(),
+                to_fetch = missing.len(),
+                "decode cache: partial hit"
+            );
+        }
+        for chunk in missing.chunks(DECODE_BATCH) {
             let body = json!({ "transactions": chunk });
             let resp: Value = self
                 .post_with_retry(&self.config.enhanced_tx_url(), &body)
                 .await?;
             let decoded: Vec<DecodedTransaction> =
                 serde_json::from_value(resp).unwrap_or_default();
-            out.extend(decoded);
+            for tx in &decoded {
+                cache_write(cache, "decode", &tx.signature, tx, DECODE_CACHE_CAP);
+            }
+            for tx in decoded {
+                fetched.insert(tx.signature.clone(), tx);
+            }
         }
-        Ok(out)
+
+        // Assemble in request order; signatures the API didn't decode
+        // (failed txs) are skipped, as before.
+        Ok(signatures
+            .iter()
+            .filter_map(|sig| fetched.get(sig).cloned())
+            .collect())
     }
 
     /// Fetch metadata (symbol, decimals) for unknown mints via DAS
     /// getAssetBatch. Mints already known are not requested again.
+    /// Mint metadata is immutable → cached by mint id (same burn logic
+    /// as decode cache).
     pub async fn get_asset_batch(
         &self,
         mints: &[String],
@@ -156,17 +209,62 @@ impl HeliusProvider {
         if mints.is_empty() {
             return Ok(Vec::new());
         }
-        let mut out = Vec::new();
-        for chunk in mints.chunks(100) {
+        let cache = &self.config.cache_dir;
+
+        let mut found: std::collections::HashMap<String, DasAsset> =
+            std::collections::HashMap::new();
+        let mut missing: Vec<String> = Vec::new();
+        for mint in mints {
+            match cache_read::<DasAsset>(cache, "assets", mint) {
+                Some(asset) => {
+                    found.insert(mint.clone(), asset);
+                }
+                None => missing.push(mint.clone()),
+            }
+        }
+
+        for chunk in missing.chunks(100) {
+            // Verified raw 2026-11-28: Helius now expects the params as a
+            // BARE object ({"ids": [...]}). The documented array-wrapped
+            // form ([{"ids": [...]}]) returns -32602 "invalid type: map,
+            // expected a sequence". FRICTION_LOG F-02.
             let resp: Value = self
-                .rpc_call(AllowedMethod::GetAssetBatch, json!([{ "ids": chunk }]))
+                .rpc_call(AllowedMethod::GetAssetBatch, json!({ "ids": chunk }))
                 .await?;
             let assets: Vec<DasAsset> =
                 serde_json::from_value(resp.get("result").cloned().unwrap_or(Value::Null))
                     .unwrap_or_default();
-            out.extend(assets);
+            for asset in &assets {
+                cache_write(cache, "assets", &asset.id, asset, ASSET_CACHE_CAP);
+            }
+            for asset in assets {
+                found.insert(asset.id.clone(), asset);
+            }
         }
-        Ok(out)
+        Ok(mints
+            .iter()
+            .filter_map(|m| found.get(m).cloned())
+            .collect())
+    }
+
+    /// Point-in-time SOL balance for `address`, in SOL (the RPC returns
+    /// lamports). This is the one deliberate exception to "balances are
+    /// derived from the ledger": a bank statement's header shows the
+    /// *current* balance, which a partial ledger window cannot derive.
+    /// Owner-approved addition to the read-only whitelist (2026-11-28
+    /// review); still no historical balance calls.
+    pub async fn get_balance(&self, address: &str) -> Result<f64, ProviderError> {
+        Self::validate_address(address)?;
+        let resp: Value = self
+            .rpc_call(AllowedMethod::GetBalance, json!([address]))
+            .await?;
+        // Helius returns the balance under result.value alongside
+        // result.context — never bare at result (verified raw 2026-11-28).
+        let lamports = resp["result"]["value"].as_u64().ok_or_else(|| ProviderError::Rpc {
+            code: -1,
+            message: "getBalance returned no u64 at result.value".into(),
+        })?;
+        Ok(lamports as f64 / 1_000_000_000.0)
     }
 
     /// Whitelisted JSON-RPC POST. The method must be in `AllowedMethod`;
@@ -255,9 +353,99 @@ fn fastrand_jitter(max: u64) -> u64 {
     nanos % (max + 1)
 }
 
+// --- On-disk response cache (metered-endpoint burn guard) ---------------
+//
+// Signature/mint-keyed chain data is immutable, so entries are never
+// invalidated. A repeat lookup of an already-paid signature must not
+// re-bill the metered Enhanced Transactions API. Cache failures degrade
+// to "just fetch it", never to an error.
+
+const DECODE_CACHE_CAP: usize = 25_000;
+const ASSET_CACHE_CAP: usize = 5_000;
+
+fn cache_read<T: serde::de::DeserializeOwned>(
+    root: &std::path::Path,
+    ns: &str,
+    key: &str,
+) -> Option<T> {
+    let path = root.join(ns).join(format!("{key}.json"));
+    let bytes = std::fs::read(&path).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn cache_write(
+    root: &std::path::Path,
+    ns: &str,
+    key: &str,
+    value: &impl serde::Serialize,
+    cap: usize,
+) {
+    let dir = root.join(ns);
+    let _ = std::fs::create_dir_all(&dir);
+    let Ok(bytes) = serde_json::to_vec(value) else {
+        return;
+    };
+    if std::fs::write(dir.join(format!("{key}.json")), bytes).is_ok() {
+        enforce_cache_cap(&dir, cap);
+    }
+}
+
+/// FIFO-by-mtime eviction: once a namespace exceeds `cap` files, drop the
+/// oldest 10%. Cached chain data re-fetches on demand, so eviction only
+/// costs metered credits, never correctness.
+fn enforce_cache_cap(dir: &std::path::Path, cap: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let md = e.metadata().ok()?;
+            if md.is_file() {
+                Some((md.modified().unwrap_or(std::time::UNIX_EPOCH), e.path()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    if files.len() <= cap {
+        return;
+    }
+    files.sort_by_key(|(t, _)| *t);
+    let evict = files.len() / 10 + 1;
+    for (_, path) in files.into_iter().take(evict) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_roundtrips_and_enforces_cap() {
+        let root = std::env::temp_dir().join(format!("cs-cache-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+
+        // Round-trip.
+        cache_write(&root, "decode", "sigA", &json!({ "a": 1 }), 1000);
+        let v: Option<Value> = cache_read(&root, "decode", "sigA");
+        assert_eq!(v, Some(json!({ "a": 1 })));
+        assert!(cache_read::<Value>(&root, "decode", "missing").is_none());
+
+        // Cap: write 25 entries with cap 20 → oldest evicted.
+        for i in 0..25 {
+            cache_write(&root, "decode", &format!("k{i}"), &json!(i), 20);
+        }
+        let count = std::fs::read_dir(root.join("decode"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.metadata().map(|m| m.is_file()).unwrap_or(false))
+            .count();
+        assert!(count <= 20, "cap enforced, got {count}");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn validates_base58_addresses() {

@@ -23,6 +23,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::ping,
             commands::validate_address,
+            commands::get_balance,
             commands::generate_statement,
         ])
         .run(tauri::generate_context!())
