@@ -12,7 +12,7 @@ pub fn normalize_for_wallet(tx: &DecodedTransaction, wallet: &str) -> LedgerEntr
     let mut sol_in = 0.0f64;
     let mut sol_out = 0.0f64;
     for nt in &tx.native_transfers {
-        let amount = nt.amount;
+        let amount = nt.amount / 1e9; // lamports → SOL
         if nt.to_user_account.as_deref() == Some(wallet) {
             sol_in += amount;
         }
@@ -32,11 +32,6 @@ pub fn normalize_for_wallet(tx: &DecodedTransaction, wallet: &str) -> LedgerEntr
     // Fold the network fee into the SOL movement: a bank shows fees as debits.
     let fee_sol = tx.fee as f64 / 1e9;
     let amount_sol = sol_in - sol_out - fee_sol;
-
-    // Enrich description with token symbols when the decode gave them.
-    if token_deltas.iter().all(|d| d.symbol.is_none()) {
-        token_deltas.clear(); // nothing wallet-relevant after all
-    }
 
     LedgerEntry {
         timestamp: tx.timestamp,
@@ -80,7 +75,17 @@ fn classify(
         "NFT_SALE" => EntryKind::NftSale,
         "NFT_PURCHASE" => EntryKind::NftPurchase,
         _ => {
-            if sol_in > 0.0 && sol_out == 0.0 && tokens.iter().all(|d| d.amount > 0.0) {
+            // Pure token movement (no native SOL change): in or out by the
+            // sign of every wallet-relevant token delta.
+            if sol_in == 0.0 && sol_out == 0.0 && !tokens.is_empty() {
+                if tokens.iter().all(|d| d.amount > 0.0) {
+                    EntryKind::TransferIn
+                } else if tokens.iter().all(|d| d.amount < 0.0) {
+                    EntryKind::TransferOut
+                } else {
+                    EntryKind::Unclassified
+                }
+            } else if sol_in > 0.0 && sol_out == 0.0 && tokens.iter().all(|d| d.amount > 0.0) {
                 EntryKind::TransferIn
             } else if sol_out > 0.0 && sol_in == 0.0 && tokens.iter().all(|d| d.amount < 0.0) {
                 EntryKind::TransferOut
@@ -100,5 +105,42 @@ fn classify(
                 EntryKind::Unclassified
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::provider::DecodedTransaction;
+
+    const WALLET: &str = "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z";
+
+    /// Regression: the Enhanced Transactions API payload is camelCase.
+    /// This raw JSON shape is copied from a live response — if renames
+    /// break, native_transfers / token_transfers come back empty.
+    #[test]
+    fn parses_live_camelcase_payload_into_wallet_movement() {
+        let raw = r#"{
+            "signature": "sig1", "slot": 474100186, "timestamp": 1795685785,
+            "type": "TRANSFER", "source": "SOLANA_PROGRAM_LIBRARY",
+            "description": "x transferred 1 ABC to y", "fee": 5000,
+            "nativeTransfers": [
+                {"fromUserAccount": "someone", "toUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z", "amount": 1513840}
+            ],
+            "tokenTransfers": [
+                {"mint": "Mint111", "tokenAmount": 2.5,
+                 "fromUserAccount": "other", "toUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z"}
+            ]
+        }"#;
+        let tx: DecodedTransaction = serde_json::from_str(raw).unwrap();
+        assert_eq!(tx.native_transfers.len(), 1, "camelCase nativeTransfers must parse");
+        assert_eq!(tx.token_transfers.len(), 1, "camelCase tokenTransfers must parse");
+
+        let e = normalize_for_wallet(&tx, WALLET);
+        // 1,513,840 lamports = 0.00151384 SOL in, minus 5000 lamports fee.
+        assert!((e.amount_sol - (0.00151384 - 0.000005)).abs() < 1e-12);
+        assert_eq!(e.amount_tokens.len(), 1);
+        assert_eq!(e.amount_tokens[0].amount, 2.5);
+        assert_eq!(e.kind, EntryKind::TransferIn);
     }
 }
