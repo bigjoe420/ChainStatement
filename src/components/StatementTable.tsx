@@ -123,50 +123,52 @@ function DecryptButton({
 }
 
 /** The expanded "proves" row: what the shielded half of the tx actually says. */
+export function ProofCards({ slots }: { slots: DecryptedSlot[] }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-2xs font-semibold uppercase tracking-[0.12em] text-violet-700">
+        Shielded proof — opened locally with your viewing key
+      </p>
+      {slots.map((s) => (
+        <div
+          key={`${s.event_index}-${s.slot_index}`}
+          className="rounded-lg bg-white px-3 py-2 ring-1 ring-violet-100"
+        >
+          <p className="font-mono text-2xs text-portal-sub">
+            slot {s.slot_index} · {s.scheme} · names{" "}
+            <span title={s.view_tag}>{truncAddress(s.view_tag)}</span>
+            {s.registration_checked &&
+              (s.registration_match ? (
+                <span className="ml-1.5 font-semibold text-emerald-600">· registration match ✓</span>
+              ) : (
+                <span className="ml-1.5 font-semibold text-amber-600">· key not registered here</span>
+              ))}
+          </p>
+          <p className="mt-0.5 font-mono text-2xs text-portal-ink">
+            asset {s.asset_id ?? "?"} · amount {s.amount ?? "?"}
+            {s.trailing_len > 0 && <> · +{s.trailing_len} bytes (blinding/program)</>}
+          </p>
+          <p
+            className="mt-0.5 max-w-full truncate font-mono text-2xs text-portal-mute"
+            title={s.plaintext_hex}
+          >
+            0x{s.plaintext_hex}
+          </p>
+        </div>
+      ))}
+      <p className="text-2xs leading-relaxed text-portal-mute">
+        AES-CTR output is unauthenticated — the registration match against the on-chain record is
+        the check that makes this plaintext trustworthy.
+      </p>
+    </div>
+  );
+}
+
 function ProofRow({ slots }: { slots: DecryptedSlot[] }) {
   return (
     <tr>
       <td colSpan={5} className="bg-violet-50/40 px-6 py-3">
-        <div className="space-y-2">
-          <p className="text-2xs font-semibold uppercase tracking-[0.12em] text-violet-700">
-            Shielded proof — opened locally with your viewing key
-          </p>
-          {slots.map((s) => (
-            <div
-              key={`${s.event_index}-${s.slot_index}`}
-              className="rounded-lg bg-white px-3 py-2 ring-1 ring-violet-100"
-            >
-              <p className="font-mono text-2xs text-portal-sub">
-                slot {s.slot_index} · {s.scheme} · names{" "}
-                <span title={s.view_tag}>{truncAddress(s.view_tag)}</span>
-                {s.registration_checked &&
-                  (s.registration_match ? (
-                    <span className="ml-1.5 font-semibold text-emerald-600">
-                      · registration match ✓
-                    </span>
-                  ) : (
-                    <span className="ml-1.5 font-semibold text-amber-600">
-                      · key not registered here
-                    </span>
-                  ))}
-              </p>
-              <p className="mt-0.5 font-mono text-2xs text-portal-ink">
-                asset {s.asset_id ?? "?"} · amount {s.amount ?? "?"}
-                {s.trailing_len > 0 && <> · +{s.trailing_len} bytes (blinding/program)</>}
-              </p>
-              <p
-                className="mt-0.5 max-w-full truncate font-mono text-2xs text-portal-mute"
-                title={s.plaintext_hex}
-              >
-                0x{s.plaintext_hex}
-              </p>
-            </div>
-          ))}
-          <p className="text-2xs leading-relaxed text-portal-mute">
-            AES-CTR output is unauthenticated — the registration match against the on-chain
-            record is the check that makes this plaintext trustworthy.
-          </p>
-        </div>
+        <ProofCards slots={slots} />
       </td>
     </tr>
   );

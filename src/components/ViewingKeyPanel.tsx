@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { clearViewingKey, importViewingKey, type ViewingKeyInfo } from "../lib/tauri";
+import { clearViewingKey, decryptTx, importViewingKey, type DecryptedSlot, type ViewingKeyInfo } from "../lib/tauri";
+import { ProofCards } from "./StatementTable";
 
 interface Props {
   /** Imported key info (public half only), or null when the vault is empty. */
@@ -13,11 +14,19 @@ interface Props {
  * before it sells the feature: decryption-only, session-only, never
  * leaves this app. The secret is typed into a password field and handed
  * straight to the backend; only the derived PUBLIC key comes back.
+ *
+ * With a key imported, a standalone "open by signature" box also lives
+ * here: shielded transfers are invisible on the public ledger by design,
+ * so a recipient's statement may have no row to decrypt from — an
+ * auditor always knows the transaction signature.
  */
 export default function ViewingKeyPanel({ vault, onVaultChange, onError }: Props) {
   const [open, setOpen] = useState(false);
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sig, setSig] = useState("");
+  const [decrypting, setDecrypting] = useState(false);
+  const [opened, setOpened] = useState<DecryptedSlot[] | null>(null);
 
   const importKey = async () => {
     if (!secret.trim()) return;
@@ -39,7 +48,21 @@ export default function ViewingKeyPanel({ vault, onVaultChange, onError }: Props
       await clearViewingKey();
     } finally {
       setSecret("");
+      setSig("");
+      setOpened(null);
       onVaultChange(null);
+    }
+  };
+
+  const openBySignature = async () => {
+    if (!sig.trim()) return;
+    setDecrypting(true);
+    try {
+      setOpened(await decryptTx(sig.trim()));
+    } catch (e) {
+      onError?.(String(e));
+    } finally {
+      setDecrypting(false);
     }
   };
 
@@ -74,6 +97,32 @@ export default function ViewingKeyPanel({ vault, onVaultChange, onError }: Props
             Session-only — cleared on restart. Compare the full pubkey (hover) with your wallet
             export before trusting a decrypt.
           </span>
+          {/* Standalone decrypt: shielded transfers leave no public-ledger
+              row, so the signature is the natural entry point. */}
+          <div className="mt-2 space-y-1.5">
+            <input
+              type="text"
+              value={sig}
+              onChange={(e) => setSig(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void openBySignature();
+              }}
+              placeholder="tx signature — open shielded slots"
+              className="w-full rounded-md border border-white/10 bg-portal-navy px-2 py-1.5 font-mono text-2xs text-white placeholder:text-white/25 focus:border-violet-400/60 focus:outline-none"
+            />
+            <button
+              onClick={() => void openBySignature()}
+              disabled={decrypting || sig.trim().length === 0}
+              className="rounded-md bg-violet-500/80 px-2.5 py-1 text-2xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-40"
+            >
+              {decrypting ? "Opening…" : "Decrypt"}
+            </button>
+            {opened && (
+              <div className="rounded-md bg-white p-2">
+                <ProofCards slots={opened} />
+              </div>
+            )}
+          </div>
         </div>
       ) : open ? (
         <div className="space-y-2 rounded-lg bg-portal-navyHi px-3 py-2.5 ring-1 ring-white/10">
