@@ -396,4 +396,59 @@ mod tests {
         // Secret of the wrong length.
         assert!(ViewingKey::from_bytes(&[1u8; 16]).is_err());
     }
+
+    /// Cross-implementation composition: the official TS SDK
+    /// (@heliuslabs/zolana) encrypted this slot through its production
+    /// encrypt path. Our decrypt must recover the plaintext, and our
+    /// tx-viewing derivation must reproduce the SDK-published tx_viewing_pk.
+    /// Random keys in the fixture — no owner material.
+    #[test]
+    fn sdk_composition_decrypt_and_tx_key_agree() {
+        let raw = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../test-fixtures/spr/sdk_composition.json"),
+        )
+        .expect("sdk_composition.json fixture");
+        let fx: serde_json::Value = serde_json::from_str(&raw).unwrap();
+
+        let alice_secret: [u8; 32] = hex(fx["aliceViewingSecretHex"].as_str().unwrap())
+            .try_into()
+            .unwrap();
+        let bob_secret: [u8; 32] = hex(fx["bobViewingSecretHex"].as_str().unwrap())
+            .try_into()
+            .unwrap();
+        let first_nullifier: [u8; 32] = hex(fx["firstNullifierHex"].as_str().unwrap())
+            .try_into()
+            .unwrap();
+        let salt: [u8; 16] = hex(fx["saltHex"].as_str().unwrap()).try_into().unwrap();
+        let slot = fx["slotIndex"].as_u64().unwrap() as u32;
+        let tx_viewing_pk: [u8; 33] = hex(fx["txViewingPkHex"].as_str().unwrap())
+            .try_into()
+            .unwrap();
+        let ciphertext = hex(fx["ciphertextHex"].as_str().unwrap());
+        let plaintext = hex(fx["plaintextHex"].as_str().unwrap());
+
+        // tx-viewing key derivation agrees cross-implementation.
+        let alice = ViewingKey::from_bytes(&alice_secret).unwrap();
+        let tx_key = alice.transaction_viewing_key(&first_nullifier).unwrap();
+        assert_eq!(
+            tx_key.public_key_bytes(),
+            tx_viewing_pk,
+            "Rust tx_viewing_pk must equal the SDK-derived key"
+        );
+
+        // Owner-side decrypt of SDK ciphertext (the production sync path).
+        let bob = ViewingKey::from_bytes(&bob_secret).unwrap();
+        let salt_b64 = base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            salt,
+        );
+        let out = bob
+            .decrypt_slot(&tx_viewing_pk, &salt_b64, slot, &ciphertext)
+            .unwrap();
+        assert_eq!(
+            out, plaintext,
+            "Rust decrypt of SDK-produced ciphertext must recover the plaintext"
+        );
+    }
 }
