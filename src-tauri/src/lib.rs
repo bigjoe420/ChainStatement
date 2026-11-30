@@ -27,6 +27,7 @@ pub fn run() {
             commands::get_balance,
             commands::generate_statement,
             commands::export_statement,
+            commands::export_receipt,
             commands::load_demo,
         ])
         .run(tauri::generate_context!())

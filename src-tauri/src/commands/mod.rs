@@ -109,6 +109,46 @@ pub async fn export_statement(
     Ok(path.to_string_lossy().to_string())
 }
 
+/// Per-transaction Proof-of-Payment receipt (M4.6). One click writes BOTH
+/// files — a printable HTML receipt and the verifiable JSON bundle with
+/// its SHA-256 checksum — into `Documents/ChainStatement/receipts/`.
+/// Built purely from the statement in hand: no provider, no metered
+/// calls, works in demo mode.
+#[tauri::command]
+pub async fn export_receipt(
+    statement: Statement,
+    signature: String,
+) -> Result<statement::ReceiptPaths, String> {
+    let generated_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_secs() as i64;
+    let bundle = statement::build_receipt(&statement, &signature, generated_at)
+        .map_err(|e| e.to_string())?;
+
+    let dir = export_dir().join("receipts");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create receipts dir: {e}"))?;
+
+    let e = &bundle.receipt;
+    let dt = chrono::DateTime::<chrono::Utc>::from_timestamp(e.timestamp, 0);
+    let date = dt
+        .map(|d| d.format("%Y%m%d").to_string())
+        .unwrap_or_else(|| e.timestamp.to_string());
+    let stem = format!("receipt-{}-{date}", &e.signature[..e.signature.len().min(8)]);
+
+    let json_path = dir.join(format!("{stem}.json"));
+    std::fs::write(&json_path, statement::receipt_to_json(&bundle).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("cannot write receipt JSON: {e}"))?;
+    let html_path = dir.join(format!("{stem}.html"));
+    std::fs::write(&html_path, statement::receipt_to_html(&bundle).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("cannot write receipt HTML: {e}"))?;
+
+    Ok(statement::ReceiptPaths {
+        html: html_path.to_string_lossy().to_string(),
+        json: json_path.to_string_lossy().to_string(),
+    })
+}
+
 fn export_dir() -> std::path::PathBuf {
     // Prefer the user's Documents (most discoverable). OneDrive-redirected
     // machines keep %USERPROFILE%\Documents as a real dir or junction; fall

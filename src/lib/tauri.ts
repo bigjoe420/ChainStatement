@@ -79,6 +79,21 @@ export function exportStatement(statement: Statement, format: string): Promise<s
 }
 
 /**
+ * Per-transaction Proof-of-Payment receipt (M4.6): one click writes a
+ * printable HTML receipt AND the verifiable JSON bundle (signature +
+ * SHA-256 checksum) side by side. Built from the statement in hand —
+ * zero network, works in demo mode.
+ */
+export interface ReceiptPaths {
+  html: string;
+  json: string;
+}
+
+export function exportReceipt(statement: Statement, signature: string): Promise<ReceiptPaths> {
+  return invoke("export_receipt", { statement, signature });
+}
+
+/**
  * Demo modes (M3.3): `kind` is "devnet-fixture" | "mainnet-sample".
  * Pure local parse of an embedded snapshot — no provider, no API key,
  * zero metered calls.

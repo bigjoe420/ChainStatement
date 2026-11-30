@@ -1,8 +1,10 @@
 pub mod export;
 pub mod periods;
+pub mod receipt;
 
 pub use export::*;
 pub use periods::*;
+pub use receipt::*;
 
 use crate::ledger::LedgerEntry;
 use serde::{Deserialize, Serialize};

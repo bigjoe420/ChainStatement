@@ -168,7 +168,7 @@ export default function App() {
               activeIndex={activeIndex}
               onSelect={setActiveIndex}
             />
-            <StatementTable statement={statements[activeIndex] ?? null} />
+            <StatementTable statement={statements[activeIndex] ?? null} onError={setError} />
             <ExportBar statement={statements[activeIndex] ?? null} onError={setError} />
 
             <div className="pt-2">

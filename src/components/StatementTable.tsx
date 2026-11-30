@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { LedgerEntry, Statement } from "../lib/tauri";
+import { exportReceipt } from "../lib/tauri";
 import { fmtDate, fmtPeriod, fmtSignedSol, fmtSol, truncSig } from "../lib/format";
 
 const KIND_META: Record<LedgerEntry["kind"], { label: string; chip: string }> = {
@@ -24,7 +25,7 @@ const KIND_META: Record<LedgerEntry["kind"], { label: string; chip: string }> = 
   },
 };
 
-function Receipt({ signature }: { signature: string }) {
+function SigCopy({ signature }: { signature: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -43,10 +44,54 @@ function Receipt({ signature }: { signature: string }) {
 }
 
 /**
+ * Proof-of-Payment receipt (M4.6): one click writes the printable HTML
+ * receipt + the verifiable JSON bundle next to each other on disk.
+ * Purely local — the statement row is all the evidence there is.
+ */
+function RowReceipt({
+  statement,
+  entry,
+  onError,
+}: {
+  statement: Statement;
+  entry: LedgerEntry;
+  onError?: (message: string) => void;
+}) {
+  const [saved, setSaved] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      disabled={busy}
+      title={`Export a Proof-of-Payment receipt for this transaction (HTML + verifiable JSON)`}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          const paths = await exportReceipt(statement, entry.signature);
+          setSaved(paths.html);
+        } catch (e) {
+          onError?.(String(e));
+        } finally {
+          setBusy(false);
+        }
+      }}
+      className="rounded-lg bg-white px-2 py-0.5 text-2xs font-semibold uppercase tracking-wide text-portal-sub ring-1 ring-portal-rule transition hover:text-portal-ink hover:ring-portal-mute disabled:opacity-50"
+    >
+      {saved ? "receipt saved ✓" : busy ? "…" : "receipt"}
+    </button>
+  );
+}
+
+/**
  * The statement paper: one monthly period as a bank ledger table.
  * Every row is receipt-linked (signature = the on-chain evidence).
  */
-export default function StatementTable({ statement }: { statement: Statement | null }) {
+export default function StatementTable({
+  statement,
+  onError,
+}: {
+  statement: Statement | null;
+  onError?: (message: string) => void;
+}) {
   if (!statement) {
     return (
       <div className="rounded-2xl bg-portal-card px-6 py-16 text-center shadow-card">
@@ -129,7 +174,10 @@ export default function StatementTable({ statement }: { statement: Statement | n
                 {fmtSol(e.balance_after_sol)}
               </td>
               <td className="px-6 py-3 text-right">
-                <Receipt signature={e.signature} />
+                <span className="inline-flex items-center gap-1.5">
+                  <SigCopy signature={e.signature} />
+                  <RowReceipt statement={statement} entry={e} onError={onError} />
+                </span>
               </td>
             </tr>
           ))}

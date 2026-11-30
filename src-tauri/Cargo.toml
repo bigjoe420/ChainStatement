@@ -15,7 +15,12 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# preserve_order: JSON object order must survive a Value round-trip —
+# the receipt checksum is defined over FILE field order (see
+# statement/receipt.rs canonical_checksum), and without this feature
+# serde_json sorts map keys alphabetically, silently breaking the
+# cross-language verification contract.
+serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 anyhow = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
@@ -23,6 +28,9 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 chrono = { version = "0.4", features = ["serde"] }
 csv = "1"
 bs58 = "0.5"
+# Receipt checksums (L18). Pure-Rust SHA-2 from RustCrypto: no I/O, no
+# network access, no signing/keypair code — computation only.
+sha2 = "0.10"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
