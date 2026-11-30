@@ -31,6 +31,18 @@ bs58 = "0.5"
 # Receipt checksums (L18). Pure-Rust SHA-2 from RustCrypto: no I/O, no
 # network access, no signing/keypair code — computation only.
 sha2 = "0.10"
+# M4.5 Shielded Vault decryption — dependency security pass 2026-11-30
+# (PROGRESS session 6): the minimal RustCrypto set implementing the public
+# TSPP spec (helius-labs/privacy-rings docs/spec.md). Pure computation, no
+# I/O, no signing/keypair crates. The official spr-keypair crate was
+# REJECTED: it drags mandatory solana-keypair/solana-signer. Version pins
+# match the reference workspace.
+x25519-dalek = { version = "2.0.1", features = ["static_secrets", "zeroize"] }
+hkdf = "0.12"
+aes = "0.8"
+ctr = "0.9"
+base64 = "0.22"
+zeroize = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 

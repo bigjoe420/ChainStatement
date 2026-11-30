@@ -3,6 +3,7 @@ pub mod config;
 pub mod demo;
 pub mod ledger;
 pub mod provider;
+pub mod shielded;
 pub mod statement;
 
 pub fn run() {
