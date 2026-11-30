@@ -121,15 +121,7 @@ src-tauri/demo-fixtures/   generated demo bundles (see NOTICE.md there)
 test-fixtures/             captured live API payloads + the normalization
                            shape corpus that drives the ledger test suite
 docs/                      curated docs + screenshots
-devrel/                    public DevRel synthesis (DX report, demo script)
-FRICTION_LOG.md            developer-experience log, kept from day one
 ```
-
-## Docs & DevRel
-
-- `FRICTION_LOG.md` — developer-experience log kept from day one (a
-  first-class deliverable of this project).
-- `devrel/` — public DevRel synthesis: DX report, demo walkthrough.
 
 ## Status & roadmap
 
