@@ -5,6 +5,7 @@ pub mod ledger;
 pub mod provider;
 pub mod shielded;
 pub mod statement;
+pub mod utxo_integrity;
 
 pub fn run() {
     tracing_subscriber::fmt()

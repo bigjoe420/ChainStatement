@@ -147,6 +147,20 @@ export function ProofCards({ slots }: { slots: DecryptedSlot[] }) {
           <p className="mt-0.5 font-mono text-2xs text-portal-ink">
             asset {s.asset_id ?? "?"} · amount {s.amount ?? "?"}
             {s.trailing_len > 0 && <> · +{s.trailing_len} bytes (blinding/program)</>}
+            {s.integrity &&
+              (s.integrity.status === "verified" ? (
+                <span className="ml-1.5 font-semibold text-emerald-700" title={s.integrity.detail}>
+                  · utxo_hash verified ✓
+                </span>
+              ) : s.integrity.status === "mismatch" ? (
+                <span className="ml-1.5 font-semibold text-red-600" title={s.integrity.detail}>
+                  · utxo_hash MISMATCH ✗
+                </span>
+              ) : (
+                <span className="ml-1.5 text-portal-mute" title={s.integrity.detail}>
+                  · integrity skipped
+                </span>
+              ))}
           </p>
           <p
             className="mt-0.5 max-w-full truncate font-mono text-2xs text-portal-mute"
@@ -157,8 +171,9 @@ export function ProofCards({ slots }: { slots: DecryptedSlot[] }) {
         </div>
       ))}
       <p className="text-2xs leading-relaxed text-portal-mute">
-        AES-CTR output is unauthenticated — the registration match against the on-chain record is
-        the check that makes this plaintext trustworthy.
+        AES-CTR output is unauthenticated — trust comes from two on-chain anchors: the registration
+        match (this key is the one the chain registered for this slot's owner) and the utxo_hash
+        recompute (the opened plaintext hashes to the proof-verified on-chain commitment).
       </p>
     </div>
   );

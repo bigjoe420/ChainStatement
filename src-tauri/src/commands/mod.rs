@@ -499,6 +499,14 @@ pub struct DecryptedSlot {
     /// Full opened plaintext, hex. For plaintext-encoded slots this is the
     /// raw body; for encrypted slots it is the AES-256-CTR decryption.
     pub plaintext_hex: String,
+    /// M4.5 phase 2 — Poseidon/BN254 `utxo_hash` integrity recompute against
+    /// the proof-verified on-chain commitment (`outputContext.hash`). Present
+    /// whenever the decrypted slot carries the recipient header. `verified` =
+    /// the opened plaintext is the one the chain committed to (AES-CTR is
+    /// unauthenticated; this is the anchor); `mismatch` = wrong key or corrupt
+    /// ciphertext; `skipped` = an input was unavailable (honest, never a
+    /// silent pass).
+    pub integrity: Option<crate::utxo_integrity::SlotIntegrity>,
 }
 
 /// Decrypt the shielded output slots of ONE transaction using the imported
@@ -542,6 +550,8 @@ pub async fn decrypt_tx(
     // viewing pubkey, so "this key opens this slot" is a statement about
     // on-chain state, not guesswork. One batched call (≤100 tags). A failed
     // read degrades to registration_checked=false — never to a false match.
+    // The record's nullifier pubkey is kept too: it closes the M4.5 phase 2
+    // utxo_hash integrity recompute.
     let tags: Vec<String> = {
         let mut seen = std::collections::HashSet::new();
         entries
@@ -551,14 +561,22 @@ pub async fn decrypt_tx(
             .filter(|t| !t.is_empty() && seen.insert(t.clone()))
             .collect()
     };
-    let registered: Option<std::collections::HashMap<String, String>> = if tags.is_empty() {
+    let registered: Option<std::collections::HashMap<String, (String, String)>> = if tags.is_empty()
+    {
         None
     } else {
         match provider.get_user_records(&tags).await {
             Ok(records) => Some(
                 tags.iter()
                     .zip(records.iter())
-                    .filter_map(|(t, r)| r.as_ref().map(|r| (t.clone(), r.viewing_pubkey.clone())))
+                    .filter_map(|(t, r)| {
+                        r.as_ref().map(|r| {
+                            (
+                                t.clone(),
+                                (r.viewing_pubkey.clone(), r.nullifier_pubkey.clone()),
+                            )
+                        })
+                    })
                     .collect(),
             ),
             Err(e) => {
@@ -581,7 +599,11 @@ pub async fn decrypt_tx(
                     continue;
                 }
             } else if let Some(reg) = &registered {
-                if reg.get(&s.view_tag).map(|pk| pk != &key_pk).unwrap_or(true) {
+                if reg
+                    .get(&s.view_tag)
+                    .map(|(pk, _)| pk != &key_pk)
+                    .unwrap_or(true)
+                {
                     continue;
                 }
             }
@@ -652,6 +674,13 @@ pub async fn decrypt_tx(
         match opened {
             Ok(plain) => {
                 let (asset_id, amount, trailing_len) = parse_recipient_plaintext(&plain);
+                let integrity = slot_integrity_check(
+                    slot,
+                    asset_id,
+                    amount,
+                    &plain,
+                    registered.as_ref().and_then(|reg| reg.get(&slot.view_tag)),
+                );
                 out.push(DecryptedSlot {
                     tx_signature: signature.clone(),
                     event_index,
@@ -662,12 +691,13 @@ pub async fn decrypt_tx(
                     registration_match: registered
                         .as_ref()
                         .and_then(|reg| reg.get(&slot.view_tag))
-                        .map(|pk| pk == &key_pk)
+                        .map(|(pk, _)| pk == &key_pk)
                         .unwrap_or(false),
                     asset_id,
                     amount,
                     trailing_len,
                     plaintext_hex: plain.iter().map(|b| format!("{b:02x}")).collect(),
+                    integrity,
                 });
             }
             Err(e) => failures.push(e),
@@ -796,6 +826,81 @@ fn parse_recipient_plaintext(plain: &[u8]) -> (Option<u64>, Option<u64>, usize) 
     let asset_id = u64::from_le_bytes(plain[0..8].try_into().expect("8 bytes"));
     let amount = u64::from_le_bytes(plain[8..16].try_into().expect("8 bytes"));
     (Some(asset_id), Some(amount), plain.len() - 16)
+}
+
+/// M4.5 phase 2 — recompute the Poseidon/BN254 `utxo_hash` from the opened
+/// plaintext and compare it to the proof-verified on-chain commitment the
+/// indexer serves (`outputContext.hash`). Every missing input degrades to an
+/// honest `skipped` — the check never certifies silently.
+fn slot_integrity_check(
+    slot: &crate::provider::SprOutputSlot,
+    asset_id: Option<u64>,
+    amount: Option<u64>,
+    plain: &[u8],
+    record: Option<&(String, String)>,
+) -> Option<crate::utxo_integrity::SlotIntegrity> {
+    use crate::utxo_integrity::{verify_recipient_slot, SlotIntegrity};
+    let skipped = |why: &str| {
+        Some(SlotIntegrity {
+            status: "skipped".to_string(),
+            detail: why.to_string(),
+        })
+    };
+    let ctx = match &slot.output_context {
+        Some(c) if !c.hash.is_empty() => c,
+        _ => return skipped("indexer entry carries no outputContext.hash for this slot"),
+    };
+    let (asset_id, amount) = match (asset_id, amount) {
+        (Some(a), Some(m)) => (a, m),
+        _ => return skipped("opened plaintext is too short to carry the recipient header"),
+    };
+    let blinding: &[u8; 32] = match plain.get(16..48) {
+        Some(b) => match b.try_into() {
+            Ok(a) => a,
+            Err(_) => return skipped("opened plaintext has no 32-byte blinding field"),
+        },
+        None => return skipped("opened plaintext has no 32-byte blinding field"),
+    };
+    let decode_b58 = |s: &str, what: &str| -> Option<[u8; 32]> {
+        match bs58::decode(s).into_vec() {
+            Ok(v) => match <[u8; 32]>::try_from(v.as_slice()) {
+                Ok(a) => Some(a),
+                Err(_) => {
+                    tracing::warn!(what = what, "value is not 32 bytes");
+                    None
+                }
+            },
+            Err(e) => {
+                tracing::warn!(what = what, error = %e, "value is not base58");
+                None
+            }
+        }
+    };
+    let signing_pk = match decode_b58(&slot.view_tag, "slot view tag") {
+        Some(pk) => pk,
+        None => return skipped("slot view tag is not a 32-byte key"),
+    };
+    let nullifier_pk = match record.and_then(|(_, nf)| decode_b58(nf, "registry nullifier_pk")) {
+        Some(pk) => pk,
+        None => {
+            return skipped(
+                "no registry record (or no nullifier pubkey in it) for this slot's owner",
+            )
+        }
+    };
+    let expected = match decode_b58(&ctx.hash, "outputContext.hash") {
+        Some(h) => h,
+        None => return skipped("outputContext.hash is not a 32-byte commitment"),
+    };
+    Some(verify_recipient_slot(
+        &signing_pk,
+        &nullifier_pk,
+        &expected,
+        ctx.tree_id,
+        asset_id,
+        amount,
+        &blinding,
+    ))
 }
 
 #[cfg(test)]

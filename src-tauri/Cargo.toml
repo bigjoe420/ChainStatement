@@ -43,6 +43,13 @@ aes = "0.8"
 ctr = "0.9"
 base64 = "0.22"
 zeroize = "1"
+# M4.5 phase 2 — utxo_hash integrity recompute. The exact primitive stack
+# the official spr-hasher crate uses on non-Solana targets (verified against
+# spr-hasher 0.8.0's Cargo.lock): light-poseidon (Veridise-audited, pure
+# computation) over ark-bn254. Pure math, no I/O, no signing/keypair code —
+# clears the same dependency bar as the M4.5 decrypt set.
+light-poseidon = "0.5.0"
+ark-bn254 = "0.6.0"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 

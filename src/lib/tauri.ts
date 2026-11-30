@@ -146,10 +146,20 @@ export function clearViewingKey(): Promise<void> {
 }
 
 /**
+ * M4.5 phase 2 — utxo_hash integrity recompute result. `verified`: the opened
+ * plaintext is the one the chain committed to. `mismatch`: wrong key or
+ * corrupt ciphertext. `skipped`: an input was unavailable (stated in detail).
+ */
+export interface SlotIntegrity {
+  status: "verified" | "mismatch" | "skipped";
+  detail: string;
+}
+
+/**
  * One shielded output slot opened locally — the M4.7 "proves" content.
- * `registration_match` is the integrity anchor: AES-CTR output is
- * unauthenticated, but a match proves the imported key is the one the
- * chain registered for exactly this slot's named owner.
+ * `registration_match` anchors the KEY (AES-CTR output is unauthenticated);
+ * `integrity` anchors the PLAINTEXT (Poseidon utxo_hash vs the on-chain
+ * commitment) — together they make the opened plaintext trustworthy.
  */
 export interface DecryptedSlot {
   tx_signature: string;
@@ -164,6 +174,7 @@ export interface DecryptedSlot {
   amount: number | null;
   trailing_len: number;
   plaintext_hex: string;
+  integrity: SlotIntegrity | null;
 }
 
 /**
