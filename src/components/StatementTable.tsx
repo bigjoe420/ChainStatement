@@ -45,8 +45,9 @@ function SigCopy({ signature }: { signature: string }) {
 
 /**
  * Proof-of-Payment receipt (M4.6): one click writes the printable HTML
- * receipt + the verifiable JSON bundle next to each other on disk.
- * Purely local — the statement row is all the evidence there is.
+ * receipt + the verifiable JSON bundle next to each other on disk. The
+ * statement row is the base evidence; one lazy Privacy Rings probe per
+ * click attaches ring data (txViewingPk) when the index serves it.
  */
 function RowReceipt({
   statement,
@@ -58,6 +59,7 @@ function RowReceipt({
   onError?: (message: string) => void;
 }) {
   const [saved, setSaved] = useState<string | null>(null);
+  const [ring, setRing] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
     <button
@@ -68,6 +70,7 @@ function RowReceipt({
         try {
           const paths = await exportReceipt(statement, entry.signature);
           setSaved(paths.html);
+          setRing(paths.shielded);
         } catch (e) {
           onError?.(String(e));
         } finally {
@@ -76,7 +79,7 @@ function RowReceipt({
       }}
       className="rounded-lg bg-white px-2 py-0.5 text-2xs font-semibold uppercase tracking-wide text-portal-sub ring-1 ring-portal-rule transition hover:text-portal-ink hover:ring-portal-mute disabled:opacity-50"
     >
-      {saved ? "receipt saved ✓" : busy ? "…" : "receipt"}
+      {saved ? (ring ? "receipt saved ✓ · ring data" : "receipt saved ✓") : busy ? "…" : "receipt"}
     </button>
   );
 }

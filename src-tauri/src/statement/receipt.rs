@@ -9,11 +9,16 @@
 //!
 //! Everything is built from the statement the frontend already holds:
 //! zero provider calls, zero metered credits, works for demo bundles.
+//! The M4.6 shielded half adds ONE lazy, per-click lookup: the SPR
+//! `getShieldedTransactionsBySignature` probe that attaches the ring's
+//! `txViewingPk` evidence to rows that have a retrievable shielded entry.
+//! Absence of shielded data is never proof a tx was public (F-06: the SPR
+//! index stops serving aged entries) — the receipt says so explicitly.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::ledger::{EntryKind, LedgerEntry, TokenDelta};
+use crate::ledger::{EntryKind, TokenDelta};
 
 use super::{Statement, StatementPeriod};
 
@@ -52,6 +57,28 @@ pub struct ReceiptEntry {
     pub token_deltas: Vec<TokenDelta>,
 }
 
+/// Shielded-ring evidence for one row (M4.6 shielded half). Attached only
+/// when the SPR index serves the tx's shielded entry at receipt time. The
+/// payload stays ENCRYPTED — local decryption is M4.5; this receipt carries
+/// exactly what an auditor needs to verify the ring data, nothing more.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReceiptShielded {
+    /// The transaction viewing key — what an auditor verifies the ring
+    /// outputs against. NOT a spending key; safe to publish on a receipt.
+    pub tx_viewing_pk: String,
+    pub salt: String,
+    pub event_index: u64,
+    pub output_count: u64,
+    pub nullifier_count: u64,
+    pub proofless: bool,
+    /// Honest scope note, printed on the receipt.
+    pub note: String,
+}
+
+impl ReceiptShielded {
+    pub const NOTE: &'static str = "Encrypted ring outputs observed on this transaction. Amounts stay sealed — local decryption with the recipient's viewing key ships with the M4.5 Shielded Vault. This receipt carries the verification keys and output structure only.";
+}
+
 /// How a third party re-verifies this receipt against the chain.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReceiptVerification {
@@ -81,6 +108,12 @@ pub struct ReceiptBundle {
     pub open_balance_partial: bool,
     pub receipt: ReceiptEntry,
     pub verification: ReceiptVerification,
+    /// Shielded-ring evidence (M4.6 shielded half). Absent for public-only
+    /// transactions AND when the SPR index no longer serves the entry
+    /// (F-06) — absence is never proof of "not shielded". Skipped entirely
+    /// when None, so public receipts keep the schema-@1 encoding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shielded: Option<ReceiptShielded>,
     /// SHA-256 hex of the canonical encoding of this bundle with
     /// `checksum` set to "" — see `canonical_checksum` and the
     /// verification.steps for the exact cross-language recipe.
@@ -93,6 +126,9 @@ pub struct ReceiptBundle {
 pub struct ReceiptPaths {
     pub html: String,
     pub json: String,
+    /// True when ring evidence was attached (the SPR index served the
+    /// tx's shielded entry at click time). Lets the UI say so honestly.
+    pub shielded: bool,
 }
 
 /// Build a receipt bundle for one entry of a statement, checksum included.
@@ -101,12 +137,33 @@ pub fn build_receipt(
     signature: &str,
     generated_at_unix: i64,
 ) -> Result<ReceiptBundle, ReceiptError> {
+    build_receipt_with_shielded(statement, signature, generated_at_unix, None)
+}
+
+/// M4.6 shielded half: same receipt, plus ring evidence when the SPR index
+/// serves the tx's shielded entry at click time. `shielded: None` yields
+/// byte-identical output to `build_receipt`.
+pub fn build_receipt_with_shielded(
+    statement: &Statement,
+    signature: &str,
+    generated_at_unix: i64,
+    shielded: Option<ReceiptShielded>,
+) -> Result<ReceiptBundle, ReceiptError> {
     let idx = statement
         .entries
         .iter()
         .position(|e| e.signature == signature)
         .ok_or_else(|| ReceiptError::NotFound(signature.to_string()))?;
     let e = &statement.entries[idx];
+
+    let mut steps = vec![
+        "Open explorer_url (or call getTransaction with the signature at commitment=confirmed) — the transaction, its slot, and its block time must exist and match the receipt fields.".to_string(),
+        "Confirm the account's net SOL movement in the transaction matches amount_sol, and that the network fee matches fee_sol.".to_string(),
+        "Recompute the checksum: take this bundle with checksum=\"\" and serialize it as compact JSON (no whitespace) in file field order, with every NON-INTEGER number replaced by its fixed 9-decimal rendering (Rust format \"{:.9}\", C/Python printf \"%.9f\") — integer fields stay bare integers. SHA-256 the UTF-8 bytes; the hex digest must equal checksum. (Floats are pinned to 9 decimals because raw JSON float text differs across serializers: Python prints -5e-06 where Rust prints -0.000005. The 9-decimal form is identical everywhere.)".to_string(),
+    ];
+    if shielded.is_some() {
+        steps.push("Verify the shielded ring data: call getShieldedTransactionsBySignature (Helius Privacy Rings, /v1/spr path) with this signature — the returned entry's txViewingPk, salt, and output-slot count must match the shielded fields. (If the endpoint returns no entry, the index may have aged out — F-06 — which proves nothing either way.)".to_string());
+    }
 
     let mut bundle = ReceiptBundle {
         schema: RECEIPT_SCHEMA.into(),
@@ -134,12 +191,9 @@ pub fn build_receipt(
             explorer_url: format!("https://explorer.solana.com/tx/{}", e.signature),
             rpc_method: "getTransaction".into(),
             commitment: "confirmed".into(),
-            steps: vec![
-                "Open explorer_url (or call getTransaction with the signature at commitment=confirmed) — the transaction, its slot, and its block time must exist and match the receipt fields.".into(),
-                "Confirm the account's net SOL movement in the transaction matches amount_sol, and that the network fee matches fee_sol.".into(),
-                "Recompute the checksum: take this bundle with checksum=\"\" and serialize it as compact JSON (no whitespace) in file field order, with every NON-INTEGER number replaced by its fixed 9-decimal rendering (Rust format \"{:.9}\", C/Python printf \"%.9f\") — integer fields stay bare integers. SHA-256 the UTF-8 bytes; the hex digest must equal checksum. (Floats are pinned to 9 decimals because raw JSON float text differs across serializers: Python prints -5e-06 where Rust prints -0.000005. The 9-decimal form is identical everywhere.)".into(),
-            ],
+            steps,
         },
+        shielded,
         checksum: String::new(),
     };
     bundle.checksum = canonical_checksum(&bundle)?;
@@ -246,6 +300,27 @@ pub fn receipt_to_html(bundle: &ReceiptBundle) -> Result<String, ReceiptError> {
         ""
     };
 
+    let shielded_html = match &bundle.shielded {
+        Some(s) => format!(
+            "<h2>Shielded ring data</h2><table><tbody>\
+<tr><th>Transaction viewing key</th><td class='mono'>{vpk}</td></tr>\
+<tr><th>Salt</th><td class='mono'>{salt}</td></tr>\
+<tr><th>Event index</th><td>{event}</td></tr>\
+<tr><th>Encrypted outputs</th><td>{outputs}</td></tr>\
+<tr><th>Nullifiers</th><td>{nullifiers}</td></tr>\
+<tr><th>Proofless</th><td>{proofless}</td></tr>\
+</tbody></table><p class='note'>{note}</p>",
+            vpk = html_escape(&s.tx_viewing_pk),
+            salt = html_escape(&s.salt),
+            event = s.event_index,
+            outputs = s.output_count,
+            nullifiers = s.nullifier_count,
+            proofless = s.proofless,
+            note = html_escape(&s.note),
+        ),
+        None => String::new(),
+    };
+
     let steps: String = bundle
         .verification
         .steps
@@ -293,6 +368,7 @@ a {{ color: #0b1b33; }}
 <tr><th>Balance after this entry</th><td class='num'>{after:.9} SOL (derived from the ledger window)</td></tr>
 <tr><th>Closing balance</th><td class='num'>{close:.9} SOL</td></tr>
 </tbody></table>
+{shielded_html}
 <h2>Verify independently</h2>
 <p class="mono">Transaction: <a href="{explorer_url}">{explorer_url}</a></p>
 <ol>{steps}</ol>
@@ -320,6 +396,7 @@ against the chain before relying on it — that is what the signature is for.</p
         count = bundle.entry_count,
         open = bundle.open_balance_sol,
         partial_note = partial_note,
+        shielded_html = shielded_html,
         after = e.balance_after_sol,
         close = bundle.close_balance_sol,
         steps = steps,
@@ -335,7 +412,7 @@ fn html_escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ledger::{EntryKind, TokenDelta};
+    use crate::ledger::{EntryKind, LedgerEntry, TokenDelta};
 
     fn statement() -> Statement {
         Statement {
@@ -414,6 +491,95 @@ mod tests {
     fn unknown_signature_is_a_clean_error() {
         let err = build_receipt(&statement(), "nope", 1_762_100_000).unwrap_err();
         assert!(err.to_string().contains("nope"));
+    }
+
+    fn shielded_evidence() -> ReceiptShielded {
+        ReceiptShielded {
+            tx_viewing_pk: "BOP9u/X3TGpU3rM+hv3T4WngCphDcowWQDKIC/ZqK3gH".into(),
+            salt: "w1HG4IspgkY2JxMc4I94JA==".into(),
+            event_index: 0,
+            output_count: 2,
+            nullifier_count: 1,
+            proofless: false,
+            note: ReceiptShielded::NOTE.into(),
+        }
+    }
+
+    #[test]
+    fn shielded_attach_verifies_and_adds_spr_step() {
+        let b = build_receipt_with_shielded(
+            &statement(),
+            "5KTestSignature1111111111111111111111111111111111111111111111111111111111111111111",
+            1_762_100_000,
+            Some(shielded_evidence()),
+        )
+        .unwrap();
+        let s = b.shielded.as_ref().expect("shielded evidence attached");
+        assert_eq!(s.tx_viewing_pk, "BOP9u/X3TGpU3rM+hv3T4WngCphDcowWQDKIC/ZqK3gH");
+        assert!(verify_checksum(&b));
+        assert_eq!(b.verification.steps.len(), 4, "SPR step appended");
+        assert!(b.verification.steps[3].contains("getShieldedTransactionsBySignature"));
+    }
+
+    #[test]
+    fn shielded_json_roundtrip_preserves_checksum() {
+        let b = build_receipt_with_shielded(
+            &statement(),
+            "5KTestSignature1111111111111111111111111111111111111111111111111111111111111111111",
+            1_762_100_000,
+            Some(shielded_evidence()),
+        )
+        .unwrap();
+        let parsed: ReceiptBundle =
+            serde_json::from_str(&receipt_to_json(&b).unwrap()).unwrap();
+        assert!(verify_checksum(&parsed));
+        assert!(parsed.shielded.is_some());
+    }
+
+    #[test]
+    fn public_receipt_omits_shielded_field_entirely() {
+        // Old bundles must keep parsing, and new public receipts must not
+        // grow a "shielded": null — the schema-@1 encoding stays byte-stable.
+        let b = build_receipt(&statement(), "5KTestSignature1111111111111111111111111111111111111111111111111111111111111111111", 1_762_100_000).unwrap();
+        let json = receipt_to_json(&b).unwrap();
+        assert!(!json.contains("shielded"));
+        let parsed: ReceiptBundle = serde_json::from_str(&json).unwrap();
+        assert!(parsed.shielded.is_none());
+    }
+
+    #[test]
+    fn tampering_with_shielded_evidence_breaks_checksum() {
+        let mut b = build_receipt_with_shielded(
+            &statement(),
+            "5KTestSignature1111111111111111111111111111111111111111111111111111111111111111111",
+            1_762_100_000,
+            Some(shielded_evidence()),
+        )
+        .unwrap();
+        b.shielded.as_mut().unwrap().output_count = 99; // cooked ring data
+        assert!(!verify_checksum(&b));
+    }
+
+    #[test]
+    fn html_renders_shielded_section_when_present() {
+        let b = build_receipt_with_shielded(
+            &statement(),
+            "5KTestSignature1111111111111111111111111111111111111111111111111111111111111111111",
+            1_762_100_000,
+            Some(shielded_evidence()),
+        )
+        .unwrap();
+        let html = receipt_to_html(&b).unwrap();
+        assert!(html.contains("Shielded ring data"));
+        assert!(html.contains("BOP9u/X3TGpU3rM"));
+        assert!(!html.contains("Transaction viewing key</th><td class='mono'></td>"));
+    }
+
+    #[test]
+    fn html_omits_shielded_section_for_public_rows() {
+        let b = build_receipt(&statement(), "5KTestSignature1111111111111111111111111111111111111111111111111111111111111111111", 1_762_100_000).unwrap();
+        let html = receipt_to_html(&b).unwrap();
+        assert!(!html.contains("Shielded ring data"));
     }
 
     #[test]

@@ -267,8 +267,62 @@ impl HeliusProvider {
         Ok(lamports as f64 / 1_000_000_000.0)
     }
 
+    /// Privacy Rings recipient registration for up to 100 owners per call
+    /// (API limit, verified M4.4). Result is ALIGNED TO REQUEST ORDER with
+    /// `None` per unregistered owner — position, not content, is the answer.
+    /// Point-in-time state (registration can change) → deliberately NOT
+    /// cached, same posture as `get_balance`. A few credits per call.
+    pub async fn get_user_records(
+        &self,
+        owners: &[String],
+    ) -> Result<Vec<Option<SprUserRecord>>, ProviderError> {
+        let mut out: Vec<Option<SprUserRecord>> = Vec::with_capacity(owners.len());
+        for chunk in owners.chunks(100) {
+            for o in chunk {
+                Self::validate_address(o)?;
+            }
+            let resp: Value = self
+                .rpc_call(AllowedMethod::GetUserRecords, json!({ "owners": chunk }))
+                .await?;
+            let records: Vec<Option<SprUserRecord>> =
+                serde_json::from_value(resp.pointer("/result/records").cloned().unwrap_or(Value::Null))
+                    .unwrap_or_default();
+            // Defensive: the API documents request-order alignment, but a
+            // short page would silently mislabel everyone after it. Pad with
+            // None rather than trust a ragged response.
+            out.extend(records.into_iter().chain(std::iter::repeat(None)).take(chunk.len()));
+        }
+        Ok(out)
+    }
+
+    /// The shielded half of ONE transaction, by signature. Returns an empty
+    /// vec for public-only transactions — AND, observed 2026-11-30 (F-06),
+    /// for shielded transactions whose index entry has aged out, so an empty
+    /// result here must never be presented as proof a tx was NOT shielded.
+    /// Per-click cost (M4.6 receipt attach) — deliberately NOT cached.
+    pub async fn get_shielded_transactions_by_signature(
+        &self,
+        tx_signature: &str,
+    ) -> Result<Vec<SprShieldedEntry>, ProviderError> {
+        let resp: Value = self
+            .rpc_call(
+                AllowedMethod::GetShieldedTransactionsBySignature,
+                // Param name is txSignature, NOT signature — the API's own
+                // -32602 taught us (M4.4); the docs page omits params entirely.
+                json!({ "txSignature": tx_signature }),
+            )
+            .await?;
+        Ok(
+            serde_json::from_value(resp.pointer("/result/transactions").cloned().unwrap_or(Value::Null))
+                .unwrap_or_default(),
+        )
+    }
+
     /// Whitelisted JSON-RPC POST. The method must be in `AllowedMethod`;
-    /// there is deliberately no generic passthrough.
+    /// there is deliberately no generic passthrough. SPR (Privacy Rings)
+    /// methods route to the `/v1/spr/<method>` path — the URL path AND the
+    /// body method must match, or the API returns -32601 (verified raw
+    /// 2026-11-30).
     async fn rpc_call(&self, method: AllowedMethod, params: Value) -> Result<Value, ProviderError> {
         let body = json!({
             "jsonrpc": "2.0",
@@ -276,10 +330,15 @@ impl HeliusProvider {
             "method": method.as_str(),
             "params": params,
         });
+        let url = if method.is_spr() {
+            self.config.spr_url(method.as_str())
+        } else {
+            self.config.rpc_url()
+        };
         let mut last_err: Option<ProviderError> = None;
 
         for attempt in 0..MAX_RETRIES {
-            match self.post_once(&self.config.rpc_url(), &body).await {
+            match self.post_once(&url, &body).await {
                 Ok(v) => {
                     if let Some(err) = v.get("error") {
                         let code = err.get("code").and_then(Value::as_i64).unwrap_or(-1);
@@ -458,6 +517,58 @@ mod tests {
         assert!(HeliusProvider::validate_address("short").is_err());
     }
 
+    // --- SPR fixture pins (M4.4 captures, re-verified 2026-11-30) ---------
+    // These parse the RAW live captures in test-fixtures/spr/ — the serde
+    // renames below are load-bearing (camelCase), same lesson as F-01.
+
+    fn spr_fixture(name: &str) -> Value {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../test-fixtures/spr")
+            .join(name);
+        let raw = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        serde_json::from_str(&raw).unwrap()
+    }
+
+    #[test]
+    fn spr_user_records_parse_with_null_alignment() {
+        let resp = spr_fixture("userrecords_mixed.json");
+        let records: Vec<Option<SprUserRecord>> =
+            serde_json::from_value(resp.pointer("/result/records").cloned().unwrap()).unwrap();
+        assert_eq!(records.len(), 2);
+        assert!(records[0].is_none(), "unregistered owner is null");
+        let r = records[1].as_ref().expect("registered owner has a record");
+        assert_eq!(r.owner, "5Vt1Mnq2b9ynV1EMXS564i5ZDuNudxm8ZG7yCXfH55M");
+        assert_eq!(r.merge_encryption, 0);
+        assert!(r.viewing_pubkey.len() > 40, "33-byte tagged X25519, base64");
+    }
+
+    #[test]
+    fn spr_shielded_by_signature_parses_tx_viewing_key() {
+        let resp = spr_fixture("shieldedbysig_mainnet.json");
+        let txs: Vec<SprShieldedEntry> =
+            serde_json::from_value(resp.pointer("/result/transactions").cloned().unwrap()).unwrap();
+        assert_eq!(txs.len(), 1);
+        let t = &txs[0].transaction;
+        assert_eq!(t.slot, 467_025_494);
+        assert_eq!(
+            t.tx_viewing_pk,
+            "BOP9u/X3TGpU3rM+hv3T4WngCphDcowWQDKIC/ZqK3gH"
+        );
+        assert_eq!(t.output_slots.len(), 2);
+        assert_eq!(t.nullifiers.len(), 1);
+        assert!(!t.proofless);
+        assert!(!t.salt.is_empty());
+    }
+
+    #[test]
+    fn spr_shielded_public_tx_returns_empty() {
+        let resp = spr_fixture("shieldedbysig_public.json");
+        let txs: Vec<SprShieldedEntry> =
+            serde_json::from_value(resp.pointer("/result/transactions").cloned().unwrap()).unwrap();
+        assert!(txs.is_empty());
+    }
+
     /// Live smoke test: one read-only getSlot through the real provider.
     /// Ignored by default (Helius etiquette); run explicitly with
     /// `cargo test -- --ignored`. Requires HELIUS_API_KEY in `.env`.
@@ -476,5 +587,45 @@ mod tests {
         let slot = resp["result"].as_u64().expect("result should be a slot number");
         assert!(slot > 0);
         println!("live slot: {slot}");
+    }
+
+    /// Live: getUserRecords through the /v1/spr path — registered owner from
+    /// the M4.4 capture must come back registered, the owner's plain public
+    /// wallet must come back null. Ignored by default (costs a few credits).
+    #[tokio::test]
+    #[ignore]
+    async fn live_get_user_records() {
+        let cfg = crate::config::AppConfig::from_env().expect("HELIUS_API_KEY in .env");
+        let provider = HeliusProvider::new(cfg);
+        let records = provider
+            .get_user_records(&[
+                "5Vt1Mnq2b9ynV1EMXS564i5ZDuNudxm8ZG7yCXfH55M".into(),
+                "AY1xEM28JcLUkEgVW15wQFRrXtZgkeDxo9wrEuFSFSNH".into(),
+            ])
+            .await
+            .expect("getUserRecords should succeed");
+        assert_eq!(records.len(), 2);
+        assert!(records[0].is_some(), "captured registered owner");
+        assert!(records[1].is_none(), "owner wallet is not ring-registered");
+    }
+
+    /// Live: getShieldedTransactionsBySignature through the /v1/spr path.
+    /// Asserts plumbing only — the result may legitimately be empty even for
+    /// a known shielded tx (index retention, F-06), so no non-empty assert.
+    #[tokio::test]
+    #[ignore]
+    async fn live_get_shielded_transactions_by_signature() {
+        let cfg = crate::config::AppConfig::from_env().expect("HELIUS_API_KEY in .env");
+        let provider = HeliusProvider::new(cfg);
+        let txs = provider
+            .get_shielded_transactions_by_signature(
+                "5QVkeFTWxaAiwo1MBrDVvsLuLHoAfsvzXWz9pDTUyFUkWipfVQ73XaUT74qfLau3HLyxsaoMRKWZGSmF6pdsfJf",
+            )
+            .await
+            .expect("SPR path call should succeed");
+        for t in &txs {
+            assert!(!t.transaction.tx_viewing_pk.is_empty());
+        }
+        println!("shielded entries: {}", txs.len());
     }
 }

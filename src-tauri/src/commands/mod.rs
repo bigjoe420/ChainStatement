@@ -112,10 +112,15 @@ pub async fn export_statement(
 /// Per-transaction Proof-of-Payment receipt (M4.6). One click writes BOTH
 /// files — a printable HTML receipt and the verifiable JSON bundle with
 /// its SHA-256 checksum — into `Documents/ChainStatement/receipts/`.
-/// Built purely from the statement in hand: no provider, no metered
-/// calls, works in demo mode.
+/// Built from the statement in hand, plus ONE lazy SPR probe per click
+/// (M4.6 shielded half): when the Privacy Rings index serves this tx's
+/// shielded entry, the receipt attaches the ring evidence (txViewingPk,
+/// salt, output structure). Best-effort by design — no API key (demo
+/// mode), a network error, or an aged-out index entry (F-06) all degrade
+/// to the plain public receipt, never to a failure.
 #[tauri::command]
 pub async fn export_receipt(
+    state: State<'_, AppState>,
     statement: Statement,
     signature: String,
 ) -> Result<statement::ReceiptPaths, String> {
@@ -123,8 +128,54 @@ pub async fn export_receipt(
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_secs() as i64;
-    let bundle = statement::build_receipt(&statement, &signature, generated_at)
-        .map_err(|e| e.to_string())?;
+
+    let shielded = match state.provider.as_ref() {
+        Some(p) => {
+            match p.get_shielded_transactions_by_signature(&signature).await {
+                Ok(entries) => {
+                    // Prefer the event whose output view-tags name THIS
+                    // account; fall back to the first event. (viewTag =
+                    // registered owner.)
+                    let chosen = entries
+                        .iter()
+                        .find(|e| {
+                            e.transaction
+                                .output_slots
+                                .iter()
+                                .any(|s| s.view_tag == statement.address)
+                        })
+                        .or(entries.first());
+                    chosen.map(|c| {
+                        let t = &c.transaction;
+                        statement::ReceiptShielded {
+                            tx_viewing_pk: t.tx_viewing_pk.clone(),
+                            salt: t.salt.clone(),
+                            event_index: t.event_index,
+                            output_count: t.output_slots.len() as u64,
+                            nullifier_count: t.nullifiers.len() as u64,
+                            proofless: t.proofless,
+                            note: statement::ReceiptShielded::NOTE.into(),
+                        }
+                    })
+                }
+                // Probe is best-effort: network/parse errors degrade to the
+                // plain public receipt, never to a failed export.
+                Err(e) => {
+                    tracing::warn!(error = %e, "SPR shielded probe failed; plain receipt");
+                    None
+                }
+            }
+        }
+        None => None, // no API key (demo mode): public receipt only
+    };
+
+    let bundle = statement::build_receipt_with_shielded(
+        &statement,
+        &signature,
+        generated_at,
+        shielded.clone(),
+    )
+    .map_err(|e| e.to_string())?;
 
     let dir = export_dir().join("receipts");
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create receipts dir: {e}"))?;
@@ -146,6 +197,7 @@ pub async fn export_receipt(
     Ok(statement::ReceiptPaths {
         html: html_path.to_string_lossy().to_string(),
         json: json_path.to_string_lossy().to_string(),
+        shielded: shielded.is_some(),
     })
 }
 

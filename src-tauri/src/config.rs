@@ -45,6 +45,16 @@ impl AppConfig {
         format!("{}?api-key={}", self.rpc_base, self.helius_api_key)
     }
 
+    /// Privacy Rings (SPR) methods live under a path prefix, NOT the JSON-RPC
+    /// root: POST {rpc_base}v1/spr/<method>?api-key=... with a JSON-RPC body
+    /// whose `method` MUST match the path (verified raw 2026-11-30 — a
+    /// mismatched method returns -32601 "the method does not match the
+    /// request path"). These endpoints are read-only; the whitelist gate in
+    /// `AllowedMethod` is what makes them reachable at all.
+    pub fn spr_url(&self, method: &str) -> String {
+        format!("{}v1/spr/{}?api-key={}", self.rpc_base, method, self.helius_api_key)
+    }
+
     pub fn enhanced_tx_url(&self) -> String {
         format!("{}transactions?api-key={}", self.enhanced_tx_base, self.helius_api_key)
     }

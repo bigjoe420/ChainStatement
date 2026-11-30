@@ -87,6 +87,8 @@ export function exportStatement(statement: Statement, format: string): Promise<s
 export interface ReceiptPaths {
   html: string;
   json: string;
+  /** True when Privacy Rings evidence (txViewingPk) was attached. */
+  shielded: boolean;
 }
 
 export function exportReceipt(statement: Statement, signature: string): Promise<ReceiptPaths> {
