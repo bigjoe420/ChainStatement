@@ -1,12 +1,15 @@
 //! Tauri IPC endpoints. Read-oriented by design: the only inputs are a
 //! public address and period filters. No write paths exist.
 
+use std::sync::Mutex;
+
 use tauri::State;
 
 use crate::config::AppConfig;
 use crate::demo;
 use crate::ledger;
 use crate::provider::{DecodedTransaction, HeliusProvider};
+use crate::shielded::{self, ViewingKey};
 use crate::statement::{self, Statement};
 
 /// Shared application state. If config loading failed (e.g. no
@@ -15,6 +18,11 @@ use crate::statement::{self, Statement};
 pub struct AppState {
     pub provider: Option<HeliusProvider>,
     pub config_error: Option<String>,
+    /// M4.5 Shielded Vault session state: the imported decryption-only
+    /// viewing key. In-memory only — never persisted to disk, cleared on
+    /// restart, never logged, never serialized into any IPC payload. The
+    /// zeroizing container scrubs the bytes on drop.
+    pub viewing_key: Mutex<Option<ViewingKey>>,
 }
 
 impl AppState {
@@ -23,10 +31,12 @@ impl AppState {
             Ok(cfg) => Self {
                 provider: Some(HeliusProvider::new(cfg)),
                 config_error: None,
+                viewing_key: Mutex::new(None),
             },
             Err(e) => Self {
                 provider: None,
                 config_error: Some(e.to_string()),
+                viewing_key: Mutex::new(None),
             },
         }
     }
@@ -366,4 +376,450 @@ pub fn statements_from_decoded(
 
     entries = ledger::derive_running_balances(entries);
     statement::build_statements(address, entries)
+}
+
+// ---------------------------------------------------------------------------
+// M4.5 Shielded Vault — viewing-key import + local slot decryption.
+//
+// Read-only promise, precisely kept: the imported secret is the
+// DECRYPTION-ONLY viewing key (32-byte X25519 secret). It cannot sign, it
+// cannot derive nullifier secrets (that needs the derivation seed, which
+// this app never accepts — KIMI.md §2), and it never leaves this process.
+// The app remains a pure observer: import → locally decrypt what the
+// public index serves → display. Nothing is transmitted.
+// ---------------------------------------------------------------------------
+
+/// Outcome of importing a viewing key: enough to VERIFY the import against
+/// the wallet's own export before trusting any decrypt output. Contains
+/// only the PUBLIC half — the secret never leaves the backend.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ViewingKeyInfo {
+    /// base64 of `0x04 || X25519(secret, 9)` — compare with the viewing
+    /// pubkey shown by the wallet that exported the secret.
+    pub viewing_pubkey_b64: String,
+    /// First 4 bytes of the pubkey as hex — compact display handle.
+    pub fingerprint: String,
+}
+
+/// Import a decryption-only viewing key (32 bytes, hex). Session-only:
+/// stored in memory, cleared on restart. Returns the derived public key so
+/// the user can verify the secret is the one they meant to import.
+#[tauri::command]
+pub async fn import_viewing_key(
+    state: State<'_, AppState>,
+    secret_hex: String,
+) -> Result<ViewingKeyInfo, String> {
+    let bytes = decode_hex(&secret_hex).map_err(|e| format!("viewing key is not valid hex: {e}"))?;
+    let key = ViewingKey::from_bytes(&bytes).map_err(|e| e.to_string())?;
+    let public = key.public_key_bytes();
+    let info = ViewingKeyInfo {
+        viewing_pubkey_b64: b64_encode(&public),
+        fingerprint: public[..4].iter().map(|b| format!("{b:02x}")).collect(),
+    };
+    let mut slot = state
+        .viewing_key
+        .lock()
+        .map_err(|_| "viewing key store unavailable".to_string())?;
+    *slot = Some(key);
+    Ok(info)
+}
+
+/// Drop the imported key from memory immediately (the "forget" action).
+#[tauri::command]
+pub async fn clear_viewing_key(state: State<'_, AppState>) -> Result<(), String> {
+    let mut slot = state
+        .viewing_key
+        .lock()
+        .map_err(|_| "viewing key store unavailable".to_string())?;
+    *slot = None;
+    Ok(())
+}
+
+/// One decrypted output slot — the M4.7 "proves" content: what the
+/// shielded half of the transaction actually says, opened locally.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct DecryptedSlot {
+    pub tx_signature: String,
+    pub event_index: u64,
+    /// Ciphertext ordinal within the transaction (spec slot index). Equal
+    /// to the indexer's `outputSlots` array position — verified against
+    /// the official SDK sync path, which passes its `site.slot` (the array
+    /// index) straight into the cipher as the slot ordinal.
+    pub slot_index: u32,
+    /// The owner the slot names (indexer view tag, base58).
+    pub view_tag: String,
+    /// Frame scheme name ("confidential" | "ringConfidential" |
+    /// "anonymousRecipient" | "proofless" | "plaintextTransfer").
+    pub scheme: String,
+    /// True when the indexer served the view tag's registration record.
+    pub registration_checked: bool,
+    /// True when the slot's REGISTERED viewing pubkey equals the imported
+    /// key's pubkey — the integrity check that makes AES-CTR's
+    /// unauthenticated output trustworthy (a wrong key decrypts to garbage;
+    /// a registration match proves the key is the one the chain registered
+    /// for exactly this slot's named owner).
+    pub registration_match: bool,
+    /// Recipient-plaintext header fields (little-endian), when the opened
+    /// plaintext is at least 16 bytes. Best-effort parse.
+    pub asset_id: Option<u64>,
+    pub amount: Option<u64>,
+    /// Bytes after the 16-byte header (blinding factor + any program data).
+    pub trailing_len: usize,
+    /// Full opened plaintext, hex. For plaintext-encoded slots this is the
+    /// raw body; for encrypted slots it is the AES-256-CTR decryption.
+    pub plaintext_hex: String,
+}
+
+/// Decrypt the shielded output slots of ONE transaction using the imported
+/// viewing key. Fetches the public shielded index entry by signature, then
+/// opens slots locally — the key never travels.
+///
+/// `slot_index` = `None` → auto: open every slot whose registered viewing
+/// pubkey matches the imported key (one batched getUserRecords call).
+/// `Some(i)` → open exactly that slot ordinal.
+///
+/// Cost: one metered index read per click, plus one batched registration
+/// read in auto mode — deliberately NOT cached.
+#[tauri::command]
+pub async fn decrypt_tx(
+    state: State<'_, AppState>,
+    signature: String,
+    slot_index: Option<u32>,
+) -> Result<Vec<DecryptedSlot>, String> {
+    let provider = state.provider()?;
+    let key = {
+        let slot = state
+            .viewing_key
+            .lock()
+            .map_err(|_| "viewing key store unavailable".to_string())?;
+        slot.clone()
+            .ok_or_else(|| "import a viewing key first — the Shielded Vault section in the sidebar".to_string())?
+    };
+
+    let entries = provider
+        .get_shielded_transactions_by_signature(&signature)
+        .await
+        .map_err(|e| format!("shielded index lookup failed: {e}"))?;
+    if entries.is_empty() {
+        return Err(
+            "the index has no shielded entry for this transaction — it is public-only, or the index entry has aged out"
+                .to_string(),
+        );
+    }
+
+    // Registration cross-check: map every named view tag to its REGISTERED
+    // viewing pubkey, so "this key opens this slot" is a statement about
+    // on-chain state, not guesswork. One batched call (≤100 tags). A failed
+    // read degrades to registration_checked=false — never to a false match.
+    let tags: Vec<String> = {
+        let mut seen = std::collections::HashSet::new();
+        entries
+            .iter()
+            .flat_map(|e| e.transaction.output_slots.iter())
+            .map(|s| s.view_tag.clone())
+            .filter(|t| !t.is_empty() && seen.insert(t.clone()))
+            .collect()
+    };
+    let registered: Option<std::collections::HashMap<String, String>> = if tags.is_empty() {
+        None
+    } else {
+        match provider.get_user_records(&tags).await {
+            Ok(records) => Some(
+                tags.iter()
+                    .zip(records.iter())
+                    .filter_map(|(t, r)| r.as_ref().map(|r| (t.clone(), r.viewing_pubkey.clone())))
+                    .collect(),
+            ),
+            Err(e) => {
+                tracing::warn!(error = %e, "getUserRecords failed; decrypt without registration check");
+                None
+            }
+        }
+    };
+    let key_pk = b64_encode(&key.public_key_bytes());
+
+    // Candidate slots: explicit ordinal, or every slot the key is
+    // registered for (auto). Slots the key does NOT own are never opened —
+    // the vault opens your own mail, nobody else's.
+    let mut targets: Vec<(u64, u32, &crate::provider::SprOutputSlot)> = Vec::new();
+    for e in &entries {
+        let t = &e.transaction;
+        for (i, s) in t.output_slots.iter().enumerate() {
+            if let Some(want) = slot_index {
+                if i as u32 != want {
+                    continue;
+                }
+            } else if let Some(reg) = &registered {
+                if reg.get(&s.view_tag).map(|pk| pk != &key_pk).unwrap_or(true) {
+                    continue;
+                }
+            }
+            targets.push((t.event_index, i as u32, s));
+        }
+    }
+    if targets.is_empty() {
+        return match slot_index {
+            Some(i) => Err(format!("transaction has no output slot {i}")),
+            None => match &registered {
+                Some(_) => Err(
+                    "the imported viewing key is not registered for any slot of this transaction"
+                        .to_string(),
+                ),
+                None => Err(
+                    "no registration records available to select a slot — retry, or pass an explicit slot index"
+                        .to_string(),
+                ),
+            },
+        };
+    }
+
+    let mut out = Vec::new();
+    let mut failures: Vec<String> = Vec::new();
+    for (event_index, i, slot) in targets {
+        let (encoding, scheme_byte, body) = match read_output_frame(&slot.payload) {
+            Ok(f) => f,
+            Err(e) => {
+                failures.push(format!("slot {i}: {e}"));
+                continue;
+            }
+        };
+        let scheme = scheme_name(scheme_byte);
+        let opened = match encoding {
+            // Plaintext-encoded slots (proofless deposits, plaintext
+            // transfers) need no key at all — the body is already public.
+            0 => Ok(body),
+            1 => {
+                let ct = match recipient_ciphertext(scheme_byte, &body) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        failures.push(format!("slot {i} ({scheme}): {e}"));
+                        continue;
+                    }
+                };
+                let tx_pk_bytes = b64_decode(&entries
+                    .iter()
+                    .find(|e| e.transaction.event_index == event_index)
+                    .map(|e| e.transaction.tx_viewing_pk.clone())
+                    .unwrap_or_default())
+                .and_then(|b| {
+                    shielded::parse_tagged_public(&b).map_err(|e| e.to_string())
+                })
+                .map_err(|e| format!("txViewingPk is not a tagged X25519 key: {e}"))?;
+                let salt = &entries
+                    .iter()
+                    .find(|e| e.transaction.event_index == event_index)
+                    .map(|e| e.transaction.salt.clone())
+                    .unwrap_or_default();
+                key.decrypt_slot(&tx_pk_bytes, salt, i, &ct)
+                    .map_err(|e| format!("slot {i} decrypt failed: {e}"))
+            }
+            other => {
+                failures.push(format!("slot {i}: encoding tag {other} not supported yet"));
+                continue;
+            }
+        };
+        match opened {
+            Ok(plain) => {
+                let (asset_id, amount, trailing_len) = parse_recipient_plaintext(&plain);
+                out.push(DecryptedSlot {
+                    tx_signature: signature.clone(),
+                    event_index,
+                    slot_index: i,
+                    view_tag: slot.view_tag.clone(),
+                    scheme: scheme.to_string(),
+                    registration_checked: registered.is_some(),
+                    registration_match: registered
+                        .as_ref()
+                        .and_then(|reg| reg.get(&slot.view_tag))
+                        .map(|pk| pk == &key_pk)
+                        .unwrap_or(false),
+                    asset_id,
+                    amount,
+                    trailing_len,
+                    plaintext_hex: plain.iter().map(|b| format!("{b:02x}")).collect(),
+                });
+            }
+            Err(e) => failures.push(e),
+        }
+    }
+
+    if out.is_empty() {
+        return Err(format!(
+            "no slot could be opened: {}",
+            failures.join("; ")
+        ));
+    }
+    if !failures.is_empty() {
+        tracing::warn!(failures = %failures.join("; "), "some slots could not be opened");
+    }
+    Ok(out)
+}
+
+/// Loose hex decoder: tolerates `0x` prefix, whitespace, uppercase —
+/// pasted secrets arrive in every shape. The INPUT string is not sensitive
+/// to keep (it came from the user as hex), but the decoded bytes are
+/// handled as key material by the caller.
+fn decode_hex(s: &str) -> Result<Vec<u8>, String> {
+    let clean: String = s
+        .trim()
+        .trim_start_matches("0x")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    if clean.len() % 2 != 0 {
+        return Err(format!("odd length ({} hex chars)", clean.len()));
+    }
+    (0..clean.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&clean[i..i + 2], 16).map_err(|_| format!("bad hex pair '{}'", &clean[i..i + 2])))
+        .collect()
+}
+
+fn b64_encode(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn b64_decode(s: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD
+        .decode(s)
+        .map_err(|e| e.to_string())
+}
+
+/// One parsed slot payload frame (SDK `readOutputData` layout, verified
+/// against a live indexer capture 2026-11-30):
+/// `u8 encoding tag | u32 LE blob length | blob` where blob[0] is the
+/// scheme byte and the body is blob[1..]. Returns owned `(encoding,
+/// scheme, body)` — the decoded buffer is local to this function.
+fn read_output_frame(payload_b64: &str) -> Result<(u8, u8, Vec<u8>), String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload_b64)
+        .map_err(|e| format!("payload is not base64: {e}"))?;
+    if bytes.len() < 6 {
+        return Err(format!("payload too short for a frame ({} bytes)", bytes.len()));
+    }
+    let blob_len = u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]) as usize;
+    if bytes.len() != 5 + blob_len {
+        return Err(format!(
+            "frame length mismatch: header says {} bytes, payload has {}",
+            blob_len,
+            bytes.len() - 5
+        ));
+    }
+    if blob_len == 0 {
+        return Err("empty frame blob".to_string());
+    }
+    Ok((bytes[0], bytes[5], bytes[6..].to_vec()))
+}
+
+/// The ciphertext a recipient's viewing key actually opens, per scheme:
+/// `confidential`/`ringConfidential` embed a one-use X25519 pubkey as the
+/// body's first 33 bytes (the sender-side path, unreachable from this
+/// read-only app, completes that handshake); `anonymousRecipient` uses the
+/// body directly. Other schemes are not recipient-key encrypted.
+fn recipient_ciphertext(scheme: u8, body: &[u8]) -> Result<Vec<u8>, String> {
+    match scheme {
+        3 | 4 => {
+            if body.len() < 33 {
+                return Err(format!(
+                    "embedded-key body too short ({} bytes, need 33 + ciphertext)",
+                    body.len()
+                ));
+            }
+            Ok(body[33..].to_vec())
+        }
+        1 => Ok(body.to_vec()),
+        other => Err(format!(
+            "scheme '{}' is not opened by a recipient viewing key",
+            scheme_name(other)
+        )),
+    }
+}
+
+fn scheme_name(scheme: u8) -> &'static str {
+    match scheme {
+        0 => "proofless",
+        1 => "anonymousRecipient",
+        2 => "anonymousSender",
+        3 => "confidential",
+        4 => "ringConfidential",
+        5 => "split",
+        6 => "merge",
+        7 => "plaintextTransfer",
+        8 => "ringDeposit",
+        9 => "ringAnonymous",
+        _ => "unknown",
+    }
+}
+
+/// Recipient-plaintext header: asset id and amount as little-endian u64s,
+/// then the blinding factor and any program bytes. Returns None fields when
+/// the plaintext is too short to carry the header (unexpected, reported as
+/// raw hex so nothing is hidden).
+fn parse_recipient_plaintext(plain: &[u8]) -> (Option<u64>, Option<u64>, usize) {
+    if plain.len() < 16 {
+        return (None, None, plain.len());
+    }
+    let asset_id = u64::from_le_bytes(plain[0..8].try_into().expect("8 bytes"));
+    let amount = u64::from_le_bytes(plain[8..16].try_into().expect("8 bytes"));
+    (Some(asset_id), Some(amount), plain.len() - 16)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_hex_tolerates_prefix_whitespace_case() {
+        assert_eq!(decode_hex("0xA1b2").unwrap(), vec![0xa1, 0xb2]);
+        assert_eq!(decode_hex(" a1 b2\n").unwrap(), vec![0xa1, 0xb2]);
+        assert!(decode_hex("abc").is_err(), "odd length");
+        assert!(decode_hex("zz").is_err(), "bad pair");
+    }
+
+    #[test]
+    fn output_frame_roundtrip_and_shape_errors() {
+        // encoding=1, blob = scheme 3 + 5 body bytes → total 5 + 6 = 11.
+        let payload = [1u8, 6, 0, 0, 0, 3, 10, 20, 30, 40, 50];
+        let encoded = b64_encode(&payload);
+        let (encoding, scheme, body) = read_output_frame(&encoded).unwrap();
+        assert_eq!(encoding, 1);
+        assert_eq!(scheme, 3);
+        assert_eq!(body, vec![10, 20, 30, 40, 50]);
+        // Truncated blob.
+        let bad = [1u8, 9, 0, 0, 0, 3, 10, 20, 30, 40, 50];
+        assert!(read_output_frame(&b64_encode(&bad)).is_err());
+        // Empty blob rejected.
+        let bad = [1u8, 0, 0, 0, 0];
+        assert!(read_output_frame(&b64_encode(&bad)).is_err());
+    }
+
+    #[test]
+    fn recipient_ciphertext_strips_embedded_key_only_for_confidential() {
+        let body = vec![7u8; 33 + 50];
+        assert_eq!(recipient_ciphertext(3, &body).unwrap().len(), 50);
+        assert_eq!(recipient_ciphertext(4, &body).unwrap().len(), 50);
+        assert_eq!(recipient_ciphertext(1, &[9u8; 50]).unwrap().len(), 50);
+        assert!(recipient_ciphertext(3, &[0u8; 10]).is_err());
+        assert!(recipient_ciphertext(0, &[0u8; 50]).is_err(), "proofless is not key-encrypted");
+    }
+
+    #[test]
+    fn plaintext_header_parse_matches_sdk_fixture_layout() {
+        // sdk_composition.json: asset 1, amount 400000000, 50-byte total.
+        let mut plain = Vec::new();
+        plain.extend_from_slice(&1u64.to_le_bytes());
+        plain.extend_from_slice(&400_000_000u64.to_le_bytes());
+        plain.extend_from_slice(&[0u8; 34]);
+        let (asset, amount, trailing) = parse_recipient_plaintext(&plain);
+        assert_eq!(asset, Some(1));
+        assert_eq!(amount, Some(400_000_000));
+        assert_eq!(trailing, 34);
+        // Shorter than the header: all None, nothing panics.
+        let (asset, amount, trailing) = parse_recipient_plaintext(&[0u8; 10]);
+        assert_eq!((asset, amount), (None, None));
+        assert_eq!(trailing, 10);
+    }
 }

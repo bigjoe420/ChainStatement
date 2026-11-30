@@ -112,3 +112,56 @@ export function exportReceipt(statement: Statement, signature: string): Promise<
 export function loadDemo(kind: string): Promise<DemoBundle> {
   return invoke("load_demo", { kind });
 }
+
+/**
+ * M4.5 Shielded Vault — the read-only promise, kept precisely: the imported
+ * secret is the DECRYPTION-ONLY viewing key. It cannot sign, it cannot
+ * derive nullifier secrets, and it lives only in this session's backend
+ * memory — cleared on restart, never written to disk.
+ */
+export interface ViewingKeyInfo {
+  /** base64 of the derived viewing pubkey — verify against your wallet's export. */
+  viewing_pubkey_b64: string;
+  /** First 4 pubkey bytes as hex — compact display handle. */
+  fingerprint: string;
+}
+
+export function importViewingKey(secretHex: string): Promise<ViewingKeyInfo> {
+  return invoke("import_viewing_key", { secretHex });
+}
+
+export function clearViewingKey(): Promise<void> {
+  return invoke("clear_viewing_key");
+}
+
+/**
+ * One shielded output slot opened locally — the M4.7 "proves" content.
+ * `registration_match` is the integrity anchor: AES-CTR output is
+ * unauthenticated, but a match proves the imported key is the one the
+ * chain registered for exactly this slot's named owner.
+ */
+export interface DecryptedSlot {
+  tx_signature: string;
+  event_index: number;
+  slot_index: number;
+  /** Owner the slot names (indexer view tag). */
+  view_tag: string;
+  scheme: string;
+  registration_checked: boolean;
+  registration_match: boolean;
+  asset_id: number | null;
+  amount: number | null;
+  trailing_len: number;
+  plaintext_hex: string;
+}
+
+/**
+ * Decrypt the shielded slots of one transaction with the imported viewing
+ * key. `slotIndex` omitted → open every slot the key is registered for.
+ */
+export function decryptTx(
+  signature: string,
+  slotIndex?: number | null
+): Promise<DecryptedSlot[]> {
+  return invoke("decrypt_tx", { signature, slotIndex: slotIndex ?? null });
+}

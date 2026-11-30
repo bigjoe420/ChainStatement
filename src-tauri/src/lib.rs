@@ -14,14 +14,15 @@ pub fn run() {
         )
         .init();
 
-    if let Some(err) = commands::AppState::new().config_error {
-        tracing::error!("config load failed: {err}");
+    let state = commands::AppState::new();
+    if let Some(err) = &state.config_error {
+        tracing::error!(%err, "config load failed");
         eprintln!("ChainStatement config error: {err}");
     }
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(commands::AppState::new())
+        .manage(state)
         .invoke_handler(tauri::generate_handler![
             commands::ping,
             commands::validate_address,
@@ -30,6 +31,9 @@ pub fn run() {
             commands::export_statement,
             commands::export_receipt,
             commands::load_demo,
+            commands::import_viewing_key,
+            commands::clear_viewing_key,
+            commands::decrypt_tx,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ChainStatement");

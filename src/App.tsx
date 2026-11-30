@@ -5,7 +5,7 @@ import AccountSummary from "./components/AccountSummary";
 import PeriodSelector from "./components/PeriodSelector";
 import StatementTable from "./components/StatementTable";
 import ExportBar from "./components/ExportBar";
-import { generateStatement, getBalance, loadDemo, validateAddress, type DemoBundle, type Statement } from "./lib/tauri";
+import { generateStatement, getBalance, loadDemo, validateAddress, type DemoBundle, type Statement, type ViewingKeyInfo } from "./lib/tauri";
 import logomark from "./assets/brand/solana-logomark.svg";
 
 export default function App() {
@@ -16,6 +16,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [demo, setDemo] = useState<DemoBundle | null>(null);
+  const [vault, setVault] = useState<ViewingKeyInfo | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const lookup = useCallback(async (addr: string, fullHistory: boolean) => {
@@ -78,7 +79,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <Sidebar account={address} onNewLookup={focusLookup} />
+      <Sidebar account={address} onNewLookup={focusLookup} vault={vault} onVaultChange={setVault} onError={setError} />
 
       <main className="flex-1 overflow-y-auto">
         {!address ? (
@@ -168,7 +169,7 @@ export default function App() {
               activeIndex={activeIndex}
               onSelect={setActiveIndex}
             />
-            <StatementTable statement={statements[activeIndex] ?? null} onError={setError} />
+            <StatementTable statement={statements[activeIndex] ?? null} vault={vault} onError={setError} />
             <ExportBar statement={statements[activeIndex] ?? null} onError={setError} />
 
             <div className="pt-2">
