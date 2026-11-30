@@ -38,13 +38,24 @@ const SAMPLE_FIXTURE: &str = include_str!("../demo-fixtures/sample.json");
 /// Load an embedded demo bundle. Pure local parse — no provider, no
 /// config, no metered anything. Fails loudly (never a fake statement)
 /// if a fixture is corrupt or missing from the build.
+///
+/// Both bundles are windowed snapshots, and a snapshot statement anchored
+/// at generation time could drift from its own captured balance — so the
+/// anchor is applied HERE, at load, against the bundle's own
+/// `balance_sol` (idempotent: a fixture regenerated already-anchored just
+/// takes a zero offset). This is what keeps the mainnet sample's first
+/// period from rendering negative running balances without touching the
+/// embedded bytes.
 pub fn load_demo(kind: &str) -> Result<DemoBundle, String> {
     let raw = match kind {
         "devnet-fixture" => DEVNET_FIXTURE,
         "mainnet-sample" => SAMPLE_FIXTURE,
         other => return Err(format!("unknown demo kind: {other}")),
     };
-    serde_json::from_str(raw).map_err(|e| format!("demo fixture is corrupt: {e}"))
+    let mut bundle: DemoBundle = serde_json::from_str(raw)
+        .map_err(|e| format!("demo fixture is corrupt: {e}"))?;
+    crate::statement::anchor_window_open(&mut bundle.statements, bundle.balance_sol);
+    Ok(bundle)
 }
 
 #[cfg(test)]
@@ -76,23 +87,22 @@ mod tests {
                     sum
                 );
             }
-            // Header balance sanity. For the synthetic devnet fixture the
-            // snapshot balance IS the newest close (full corpus, nothing
-            // unobserved). For the mainnet sample the header is a live
-            // point-in-time read — the window-derived close can legitimately
-            // differ (pre-window activity), so only sanity-check it.
+            // Header balance sanity. Demo statements are anchored at load
+            // (load_demo) against the bundle's own captured balance, so
+            // for BOTH bundles the newest period close must equal the
+            // header balance exactly, and every period must carry the
+            // anchored flag with no partial flag.
             let newest = b.statements.last().unwrap();
-            if kind == "devnet-fixture" {
-                assert!(
-                    (b.balance_sol - newest.close_balance_sol).abs() < 1e-9,
-                    "{kind}: header balance must equal the newest period close"
-                );
-            } else {
-                assert!(
-                    b.balance_sol.is_finite() && b.balance_sol >= 0.0,
-                    "{kind}: header balance must be a sane snapshot value"
-                );
-            }
+            assert!(
+                (b.balance_sol - newest.close_balance_sol).abs() < 1e-9,
+                "{kind}: anchored newest close {} must equal header balance {}",
+                newest.close_balance_sol,
+                b.balance_sol
+            );
+            assert!(
+                b.statements.iter().all(|s| s.open_balance_anchored && !s.open_balance_partial),
+                "{kind}: demo periods are anchored, never partial"
+            );
         }
     }
 }

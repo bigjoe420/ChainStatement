@@ -103,6 +103,68 @@ async fn live_generate_statement() {
     assert!(!statements.is_empty(), "expected at least one period");
 }
 
+/// Live verification of the windowed-first-period anchor (owner decision
+/// 2026-11-30): after anchoring, the newest period's close must equal the
+/// live balance read, the first period's open must equal
+/// (live − net window movement), and no running balance may be negative
+/// for a wallet whose true balance never went negative.
+#[tokio::test]
+#[ignore]
+async fn live_anchor_window_open() {
+    let address = address();
+    let cfg = AppConfig::from_env().expect("HELIUS_API_KEY in .env");
+    let provider = HeliusProvider::new(cfg);
+
+    let now = chrono::Utc::now().timestamp();
+    let until = now - window_days() * 86_400;
+    let history = provider
+        .get_transactions_for_address(&address, None, Some(until))
+        .await
+        .expect("history fetch");
+    let signatures: Vec<String> = history
+        .iter()
+        .filter(|t| t.err.is_none())
+        .map(|t| t.signature.clone())
+        .collect();
+    let decoded = provider.decode_transactions(&signatures).await.expect("decode");
+    let entries = ledger::derive_running_balances(
+        decoded
+            .iter()
+            .map(|tx| ledger::normalize_for_wallet(tx, &address))
+            .collect(),
+    );
+    let mut statements = statement::build_statements(&address, entries);
+    assert!(!statements.is_empty(), "expected at least one period");
+
+    let live = provider.get_balance(&address).await.expect("getBalance");
+    statement::anchor_window_open(&mut statements, live);
+
+    let newest = statements.last().unwrap();
+    assert!(
+        (newest.close_balance_sol - live).abs() < 1e-9,
+        "anchored newest close {} must equal live balance {live}",
+        newest.close_balance_sol
+    );
+    let net: f64 = statements
+        .iter()
+        .flat_map(|s| s.entries.iter())
+        .map(|e| e.amount_sol)
+        .sum();
+    let first = &statements[0];
+    assert!(
+        (first.open_balance_sol - (live - net)).abs() < 1e-9,
+        "first open {} must equal live − net movement {}",
+        first.open_balance_sol,
+        live - net
+    );
+    assert!(first.open_balance_anchored);
+    assert!(!first.open_balance_partial);
+    eprintln!(
+        "anchor verified: first open {:.9} SOL, newest close {:.9} == live",
+        first.open_balance_sol, newest.close_balance_sol
+    );
+}
+
 /// Live smoke test for the statement-header balance read (whitelist
 /// addition, owner-approved 2026-11-28). Result must be a non-negative
 /// SOL amount in a sane range (≤ ~30M SOL, total current supply).

@@ -44,6 +44,7 @@ export default function AccountSummary({ address, balance, period, snapshotDate 
         open: period.open_balance_sol,
         close: period.close_balance_sol,
         partial: period.open_balance_partial,
+        anchored: period.open_balance_anchored,
       }
     : null;
 
@@ -95,6 +96,14 @@ export default function AccountSummary({ address, balance, period, snapshotDate 
               {activity?.partial && (
                 <span className="ml-1.5 align-middle text-2xs font-medium text-amber-300">
                   partial
+                </span>
+              )}
+              {activity?.anchored && (
+                <span
+                  title="Opening balance derived from an on-chain balance read at fetch time"
+                  className="ml-1.5 align-middle text-2xs font-medium text-sky-300"
+                >
+                  anchored
                 </span>
               )}
             </p>

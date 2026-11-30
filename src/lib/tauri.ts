@@ -32,6 +32,8 @@ export interface Statement {
   close_balance_sol: number;
   entries: LedgerEntry[];
   open_balance_partial: boolean;
+  /** True when the opening balance was anchored to a live on-chain read. */
+  open_balance_anchored: boolean;
 }
 
 /**

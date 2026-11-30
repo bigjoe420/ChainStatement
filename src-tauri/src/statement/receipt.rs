@@ -114,11 +114,22 @@ pub struct ReceiptBundle {
     /// when None, so public receipts keep the schema-@1 encoding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shielded: Option<ReceiptShielded>,
+    /// True when the statement's opening balance was anchored to a live
+    /// on-chain balance read (windowed statements). The balance figures in
+    /// this bundle are then true on-chain balances, not window-relative.
+    /// Skipped when false so pre-anchor schema-@1 bundles re-verify
+    /// byte-identically.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub open_balance_anchored: bool,
     /// SHA-256 hex of the canonical encoding of this bundle with
     /// `checksum` set to "" — see `canonical_checksum` and the
     /// verification.steps for the exact cross-language recipe.
     /// Recompute and compare to verify.
     pub checksum: String,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// Where the two receipt files landed on disk.
@@ -194,6 +205,7 @@ pub fn build_receipt_with_shielded(
             steps,
         },
         shielded,
+        open_balance_anchored: statement.open_balance_anchored,
         checksum: String::new(),
     };
     bundle.checksum = canonical_checksum(&bundle)?;
@@ -296,6 +308,8 @@ pub fn receipt_to_html(bundle: &ReceiptBundle) -> Result<String, ReceiptError> {
 
     let partial_note = if bundle.open_balance_partial {
         " <em>(window starts mid-period — opening balance is a partial ledger read)</em>"
+    } else if bundle.open_balance_anchored {
+        " <em>(opening balance anchored to an on-chain balance read)</em>"
     } else {
         ""
     };
@@ -421,6 +435,7 @@ mod tests {
             open_balance_sol: 1.5,
             close_balance_sol: 1.4,
             open_balance_partial: false,
+            open_balance_anchored: false,
             entries: vec![LedgerEntry {
                 timestamp: 1_762_000_000,
                 slot: 320_441_900,
@@ -583,8 +598,36 @@ mod tests {
     }
 
     #[test]
-    fn html_carries_evidence_and_verification() {
+    fn pre_anchor_bundle_without_the_field_still_verifies() {
+        // A schema-@1 receipt saved BEFORE the anchored flag existed must
+        // parse (serde default) and re-verify byte-identically: the absent
+        // field serializes absent again, so the canonical bytes — and the
+        // checksum — are untouched.
         let b = build_receipt(&statement(), "5KTestSignature1111111111111111111111111111111111111111111111111111111111111111111", 1_762_100_000).unwrap();
+        let json = receipt_to_json(&b).unwrap();
+        assert!(!json.contains("open_balance_anchored"));
+        let parsed: ReceiptBundle = serde_json::from_str(&json).unwrap();
+        assert!(verify_checksum(&parsed));
+        assert!(!parsed.open_balance_anchored);
+    }
+
+    #[test]
+    fn anchored_receipt_carries_flag_and_verifies() {
+        let mut s = statement();
+        s.open_balance_anchored = true;
+        let b = build_receipt(&s, "5KTestSignature1111111111111111111111111111111111111111111111111111111111111111111", 1_762_100_000).unwrap();
+        assert!(b.open_balance_anchored);
+        assert!(verify_checksum(&b));
+        let json = receipt_to_json(&b).unwrap();
+        assert!(json.contains("\"open_balance_anchored\": true"));
+        let parsed: ReceiptBundle = serde_json::from_str(&json).unwrap();
+        assert!(verify_checksum(&parsed));
+        // And the HTML says so next to the opening balance.
+        assert!(receipt_to_html(&b).unwrap().contains("anchored to an on-chain balance read"));
+    }
+
+    #[test]
+    fn html_carries_evidence_and_verification() {        let b = build_receipt(&statement(), "5KTestSignature1111111111111111111111111111111111111111111111111111111111111111111", 1_762_100_000).unwrap();
         let html = receipt_to_html(&b).unwrap();
         assert!(html.contains("Proof of Payment"));
         assert!(html.contains("5KTestSignature"));

@@ -280,7 +280,30 @@ pub async fn generate_statement(
         })
         .collect();
 
-    Ok(statements_from_decoded(&address, &decoded, &meta))
+    let mut statements = statements_from_decoded(&address, &decoded, &meta);
+
+    // Windowed-first-period fix (owner decision 2026-11-30): a windowed
+    // fetch derives from a synthetic zero, so without anchoring the first
+    // period opens at 0 and wallets with pre-window funds render NEGATIVE
+    // running balances. Anchor: true window open = live balance now − net
+    // movement in window. Only valid because `until`-only windows extend
+    // to the present; a past-bounded window (before set) must not anchor.
+    let windowed_to_present = until.is_some() && before.is_none();
+    if windowed_to_present && !statements.is_empty() {
+        match provider.get_balance(&address).await {
+            Ok(live) => {
+                statement::anchor_window_open(&mut statements, live);
+            }
+            Err(e) => {
+                // Honest fallback: leave balances window-derived and mark
+                // the first period partial so the UI caveats the open.
+                tracing::warn!(error = %e, "balance read failed; statement unanchored");
+                statements[0].open_balance_partial = true;
+            }
+        }
+    }
+
+    Ok(statements)
 }
 
 /// Normalize decoded txs into statements: wallet-perspective entries,

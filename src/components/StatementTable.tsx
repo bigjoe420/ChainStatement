@@ -121,6 +121,14 @@ export default function StatementTable({
               · window starts mid-period — open balance is a partial ledger read
             </span>
           )}
+          {statement.open_balance_anchored && (
+            <span
+              title="Opening balance derived from an on-chain balance read at fetch time"
+              className="ml-1.5 text-sky-600"
+            >
+              · open balance anchored to on-chain balance
+            </span>
+          )}
         </p>
       </header>
 
