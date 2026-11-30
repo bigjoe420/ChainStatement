@@ -46,8 +46,43 @@ pub fn normalize_for_wallet(tx: &DecodedTransaction, wallet: &str) -> LedgerEntr
         amount_sol,
         amount_tokens: token_deltas,
         fee_sol,
+        counterparty: counterparty_of(tx, wallet),
+        ring_registered: None, // SPR knowledge — stamped by the command layer
         balance_after_sol: 0.0, // filled by balance::derive_running_balances
     }
+}
+
+/// The other side of the wallet's movement, when one is identifiable:
+/// the non-wallet account of the first wallet-relevant transfer (native
+/// preferred over token). Multi-party txs (swaps, aggregators) still get
+/// a deterministic answer — the first other account — or None when the
+/// wallet is only the fee payer.
+fn counterparty_of(tx: &DecodedTransaction, wallet: &str) -> Option<String> {
+    fn other_side(
+        from: &Option<String>,
+        to: &Option<String>,
+        wallet: &str,
+    ) -> Option<String> {
+        let other = if from.as_deref() == Some(wallet) {
+            to.as_deref()
+        } else if to.as_deref() == Some(wallet) {
+            from.as_deref()
+        } else {
+            None
+        };
+        other.filter(|a| *a != wallet).map(str::to_string)
+    }
+    for nt in &tx.native_transfers {
+        if let Some(c) = other_side(&nt.from_user_account, &nt.to_user_account, wallet) {
+            return Some(c);
+        }
+    }
+    for tt in &tx.token_transfers {
+        if let Some(c) = other_side(&tt.from_user_account, &tt.to_user_account, wallet) {
+            return Some(c);
+        }
+    }
+    None
 }
 
 fn token_delta_for_wallet(tt: &TokenTransfer, wallet: &str) -> Option<TokenDelta> {
@@ -149,5 +184,54 @@ mod tests {
         assert_eq!(e.amount_tokens.len(), 1);
         assert_eq!(e.amount_tokens[0].amount, 2.5);
         assert_eq!(e.kind, EntryKind::TransferIn);
+        // The other side of the wallet's movement is receipt-grade evidence.
+        assert_eq!(e.counterparty.as_deref(), Some("someone"));
+        assert_eq!(e.ring_registered, None, "pure ledger never stamps SPR state");
+    }
+
+    #[test]
+    fn counterparty_is_the_other_side_for_outgoing_and_token_moves() {
+        let raw = r#"{
+            "signature": "sig2", "slot": 474100187, "timestamp": 1795685786,
+            "type": "TRANSFER", "source": "SOLANA_PROGRAM_LIBRARY",
+            "description": "x transferred to y", "fee": 5000,
+            "nativeTransfers": [
+                {"fromUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z", "toUserAccount": "recipientAddr111111111111111111111111111", "amount": 2000000}
+            ],
+            "tokenTransfers": []
+        }"#;
+        let tx: DecodedTransaction = serde_json::from_str(raw).unwrap();
+        let e = normalize_for_wallet(&tx, WALLET);
+        assert_eq!(e.kind, EntryKind::TransferOut);
+        assert_eq!(e.counterparty.as_deref(), Some("recipientAddr111111111111111111111111111"));
+
+        // Pure token transfer: counterparty comes from the token side.
+        let raw_token = r#"{
+            "signature": "sig3", "slot": 474100188, "timestamp": 1795685787,
+            "type": "TRANSFER", "description": "token move", "fee": 5000,
+            "nativeTransfers": [],
+            "tokenTransfers": [
+                {"mint": "Mint111", "tokenAmount": 7.0,
+                 "fromUserAccount": "other", "toUserAccount": "9HCTuTPEiQvkUtLmTZvK6uch4E3pDynwJTbNw6jLhp9z"}
+            ]
+        }"#;
+        let tx: DecodedTransaction = serde_json::from_str(raw_token).unwrap();
+        let e = normalize_for_wallet(&tx, WALLET);
+        assert_eq!(e.counterparty.as_deref(), Some("other"));
+
+        // Fee-payer-only tx: transfers between OTHER accounts — no
+        // counterparty, honestly None.
+        let raw_fee = r#"{
+            "signature": "sig4", "slot": 474100189, "timestamp": 1795685788,
+            "type": "UNKNOWN", "description": "fee only", "fee": 5000,
+            "nativeTransfers": [
+                {"fromUserAccount": "aA", "toUserAccount": "bB", "amount": 1000}
+            ],
+            "tokenTransfers": []
+        }"#;
+        let tx: DecodedTransaction = serde_json::from_str(raw_fee).unwrap();
+        let e = normalize_for_wallet(&tx, WALLET);
+        assert_eq!(e.kind, EntryKind::Fee);
+        assert_eq!(e.counterparty, None);
     }
 }

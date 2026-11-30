@@ -449,6 +449,8 @@ mod tests {
                     amount: -25.0,
                 }],
                 fee_sol: 0.000005,
+                counterparty: None,
+                ring_registered: None,
                 balance_after_sol: 1.4,
             }],
         }

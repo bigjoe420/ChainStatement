@@ -23,6 +23,18 @@ pub struct LedgerEntry {
     pub amount_tokens: Vec<TokenDelta>,
     /// Network fee paid by the wallet, in SOL.
     pub fee_sol: f64,
+    /// The other side of the wallet's main movement, when one is
+    /// identifiable from the decoded transfers (chain-derived, pure —
+    /// never an SPR/network value).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counterparty: Option<String>,
+    /// Privacy Rings registration of `counterparty` (M4.7 routing badge):
+    /// `Some(true)` = ring-registered recipient, `Some(false)` = checked
+    /// and not registered, `None` = unknown (demo bundles, offline, no
+    /// API key, or fetch failed). Stamped by the command layer from
+    /// `getUserRecords` — the pure ledger pipeline never sets this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ring_registered: Option<bool>,
     /// Running balance after this entry, in SOL. Derived from the ledger.
     pub balance_after_sol: f64,
 }

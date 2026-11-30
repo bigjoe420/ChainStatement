@@ -161,6 +161,22 @@ export default function StatementTable({
                   {KIND_META[e.kind].label}
                 </span>
                 <span className="text-portal-ink">{e.description}</span>
+                {e.ring_registered === true && (
+                  <span
+                    title={`Counterparty ${e.counterparty ?? ""} is registered with Privacy Rings — this payment can route through a shielded ring`}
+                    className="ml-1.5 inline-block rounded-md bg-violet-50 px-1.5 py-0.5 align-middle text-2xs font-semibold text-violet-700 ring-1 ring-violet-200"
+                  >
+                    shielded ring
+                  </span>
+                )}
+                {e.ring_registered === false && (
+                  <span
+                    title="Counterparty checked against Privacy Rings registration — not registered, standard public transfer"
+                    className="ml-1.5 inline-block rounded-md bg-gray-50 px-1.5 py-0.5 align-middle text-2xs font-medium text-gray-400 ring-1 ring-gray-200"
+                  >
+                    public
+                  </span>
+                )}
                 {e.amount_tokens.length > 0 && (
                   <span className="mt-0.5 block text-2xs text-portal-mute">
                     {e.amount_tokens

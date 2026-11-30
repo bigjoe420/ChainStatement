@@ -74,6 +74,8 @@ fn entry(ts: i64, amount: f64) -> LedgerEntry {
         amount_sol: amount,
         amount_tokens: Vec::<TokenDelta>::new(),
         fee_sol: 0.0,
+        counterparty: None,
+        ring_registered: None,
         balance_after_sol: 0.0,
     }
 }

@@ -282,6 +282,39 @@ pub async fn generate_statement(
 
     let mut statements = statements_from_decoded(&address, &decoded, &meta);
 
+    // M4.7 routing badge: batch-check every counterparty's Privacy Rings
+    // registration in one getUserRecords pass (≤100 owners per call, order
+    // aligned, null = unregistered). Some(false) means "checked, public" —
+    // so a failed fetch stamps NOTHING (all rows stay badge-less) rather
+    // than mislabeling every row public. Registration is point-in-time
+    // state → deliberately not cached.
+    {
+        let counterparties: Vec<String> = {
+            let mut seen = std::collections::HashSet::new();
+            statements
+                .iter()
+                .flat_map(|s| s.entries.iter())
+                .filter_map(|e| e.counterparty.clone())
+                .filter(|cp| seen.insert(cp.clone()))
+                .collect()
+        };
+        if !counterparties.is_empty() {
+            match provider.get_user_records(&counterparties).await {
+                Ok(records) => {
+                    let registered: std::collections::HashSet<String> = counterparties
+                        .iter()
+                        .zip(records.iter())
+                        .filter_map(|(cp, r)| r.as_ref().map(|_| cp.clone()))
+                        .collect();
+                    statement::stamp_ring_registration(&mut statements, &registered);
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "getUserRecords failed; no routing badges");
+                }
+            }
+        }
+    }
+
     // Windowed-first-period fix (owner decision 2026-11-30): a windowed
     // fetch derives from a synthetic zero, so without anchoring the first
     // period opens at 0 and wallets with pre-window funds render NEGATIVE

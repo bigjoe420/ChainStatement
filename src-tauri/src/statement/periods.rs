@@ -82,6 +82,22 @@ pub fn build_statements(
         .collect()
 }
 
+/// Stamp `ring_registered` on every entry whose counterparty's Privacy
+/// Rings registration is known (M4.7 routing badge). `registered` is the
+/// set of ring-registered owners as of the fetch — Some(true)/Some(false)
+/// mean "checked"; counterparties absent from the call stay None
+/// (unknown), so a failed registration fetch yields NO badges rather than
+/// wrong ones. Demo bundles never call this: honest absence.
+pub fn stamp_ring_registration(statements: &mut [Statement], registered: &std::collections::HashSet<String>) {
+    for s in statements.iter_mut() {
+        for e in &mut s.entries {
+            if let Some(cp) = &e.counterparty {
+                e.ring_registered = Some(registered.contains(cp));
+            }
+        }
+    }
+}
+
 /// Anchor a windowed statement set to an observed on-chain balance.
 ///
 /// A windowed fetch derives running balances from a synthetic zero at the
@@ -137,6 +153,8 @@ mod tests {
             amount_sol: amount,
             amount_tokens: Vec::<TokenDelta>::new(),
             fee_sol: 0.0,
+            counterparty: None,
+            ring_registered: None,
             balance_after_sol: 0.0,
         }
     }
@@ -214,5 +232,26 @@ mod tests {
     fn anchor_empty_statement_set_is_a_no_op() {
         let mut stmts: Vec<Statement> = Vec::new();
         assert!(!anchor_window_open(&mut stmts, 1.0));
+    }
+
+    #[test]
+    fn stamp_marks_checked_counterparties_and_leaves_unknowns_none() {
+        let mut stmts = windowed_two_periods();
+        // Give the two rows counterparties first.
+        stmts[0].entries[0].counterparty = Some("ringUser11111111111111111111111111111111".into());
+        stmts[1].entries[0].counterparty = Some("plainUser2222222222222222222222222222222".into());
+        let mut registered = std::collections::HashSet::new();
+        registered.insert("ringUser11111111111111111111111111111111".to_string());
+        stamp_ring_registration(&mut stmts, &registered);
+        assert_eq!(stmts[0].entries[0].ring_registered, Some(true));
+        assert_eq!(stmts[1].entries[0].ring_registered, Some(false));
+
+        // A successful fetch with zero registered marks Some(false) —
+        // "checked, public". (A FAILED fetch never calls stamp at all, so
+        // rows stay None — that path is the command layer's contract.)
+        let mut fresh = windowed_two_periods();
+        fresh[0].entries[0].counterparty = Some("x".into());
+        stamp_ring_registration(&mut fresh, &std::collections::HashSet::new());
+        assert_eq!(fresh[0].entries[0].ring_registered, Some(false));
     }
 }

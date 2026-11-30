@@ -22,6 +22,13 @@ export interface LedgerEntry {
   amount_sol: number;
   amount_tokens: TokenDelta[];
   fee_sol: number;
+  /** The other side of the movement, when identifiable. */
+  counterparty: string | null;
+  /**
+   * Privacy Rings registration of the counterparty (M4.7): true = ring
+   * recipient, false = checked and public, null = unknown (demo/offline).
+   */
+  ring_registered: boolean | null;
   balance_after_sol: number;
 }
 

@@ -165,6 +165,78 @@ async fn live_anchor_window_open() {
     );
 }
 
+/// Live verification of the M4.7 routing badge path: counterparties from
+/// the real pipeline get batch-checked via getUserRecords and stamped
+/// Some(true)/Some(false) — never None when the fetch succeeded.
+#[tokio::test]
+#[ignore]
+async fn live_ring_registration_badge() {
+    let address = address();
+    let cfg = AppConfig::from_env().expect("HELIUS_API_KEY in .env");
+    let provider = HeliusProvider::new(cfg);
+
+    let now = chrono::Utc::now().timestamp();
+    let until = now - window_days() * 86_400;
+    let history = provider
+        .get_transactions_for_address(&address, None, Some(until))
+        .await
+        .expect("history fetch");
+    let signatures: Vec<String> = history
+        .iter()
+        .filter(|t| t.err.is_none())
+        .map(|t| t.signature.clone())
+        .collect();
+    let decoded = provider.decode_transactions(&signatures).await.expect("decode");
+    let mut statements = statement::build_statements(
+        &address,
+        ledger::derive_running_balances(
+            decoded
+                .iter()
+                .map(|tx| ledger::normalize_for_wallet(tx, &address))
+                .collect(),
+        ),
+    );
+    assert!(!statements.is_empty(), "expected at least one period");
+
+    let counterparties: Vec<String> = {
+        let mut seen = std::collections::HashSet::new();
+        statements
+            .iter()
+            .flat_map(|s| s.entries.iter())
+            .filter_map(|e| e.counterparty.clone())
+            .filter(|cp| seen.insert(cp.clone()))
+            .collect()
+    };
+    eprintln!("counterparties to check: {counterparties:?}");
+    let records = provider
+        .get_user_records(&counterparties)
+        .await
+        .expect("getUserRecords");
+    let registered: std::collections::HashSet<String> = counterparties
+        .iter()
+        .zip(records.iter())
+        .filter_map(|(cp, r)| r.as_ref().map(|_| cp.clone()))
+        .collect();
+    statement::stamp_ring_registration(&mut statements, &registered);
+
+    for s in &statements {
+        for e in &s.entries {
+            if e.counterparty.is_some() {
+                assert!(
+                    e.ring_registered.is_some(),
+                    "fetched registration must stamp every counterparty row"
+                );
+                eprintln!(
+                    "  row {:?} cp {} → ring={}",
+                    e.kind,
+                    e.counterparty.as_deref().unwrap_or("?"),
+                    e.ring_registered.unwrap()
+                );
+            }
+        }
+    }
+}
+
 /// Live smoke test for the statement-header balance read (whitelist
 /// addition, owner-approved 2026-11-28). Result must be a non-negative
 /// SOL amount in a sane range (≤ ~30M SOL, total current supply).
