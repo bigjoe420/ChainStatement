@@ -25,6 +25,7 @@ pub fn run() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             commands::ping,
+            commands::get_network_info,
             commands::validate_address,
             commands::get_balance,
             commands::generate_statement,

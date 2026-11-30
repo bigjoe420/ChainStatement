@@ -62,6 +62,17 @@ export function validateAddress(address: string): Promise<boolean> {
   return invoke("validate_address", { address });
 }
 
+/** Cluster identity for the network pill — works without an API key. */
+export interface NetworkInfo {
+  label: string;
+  rpc_base: string;
+  has_api_key: boolean;
+}
+
+export function getNetworkInfo(): Promise<NetworkInfo> {
+  return invoke("get_network_info");
+}
+
 export function generateStatement(
   address: string,
   before?: number,

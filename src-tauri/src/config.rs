@@ -35,7 +35,7 @@ impl AppConfig {
             .ok_or(ConfigError::MissingApiKey)?;
         Ok(Self {
             helius_api_key,
-            rpc_base: "https://mainnet.helius-rpc.com/".to_string(),
+            rpc_base: rpc_base_from(std::env::var("CHAIN_RPC_BASE").ok().as_deref()),
             enhanced_tx_base: "https://api.helius.xyz/v0/".to_string(),
             cache_dir: cache_dir_from_env(),
         })
@@ -57,6 +57,41 @@ impl AppConfig {
 
     pub fn enhanced_tx_url(&self) -> String {
         format!("{}transactions?api-key={}", self.enhanced_tx_base, self.helius_api_key)
+    }
+}
+
+/// Cache root: explicit `CHAIN_CACHE_DIR` wins; otherwise the OS
+/// RPC base: `CHAIN_RPC_BASE` wins (devnet testing — the same binary must
+/// be able to point at devnet without a rebuild); defaults to mainnet-beta.
+/// Pure helper so the override rule is unit-testable without touching the
+/// process env.
+pub(crate) fn rpc_base_from(override_value: Option<&str>) -> String {
+    match override_value.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(base) => {
+            let mut base = base.to_string();
+            if !base.ends_with('/') {
+                base.push('/');
+            }
+            base
+        }
+        None => "https://mainnet.helius-rpc.com/".to_string(),
+    }
+}
+
+/// Human cluster label for the configured RPC base — drives the UI's
+/// network pill. `helius-rpc.com` hosts are labelled by subdomain; an
+/// unrecognized base is shown verbatim rather than guessed.
+pub(crate) fn network_label(rpc_base: &str) -> String {
+    let host = rpc_base
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap_or(rpc_base);
+    match host.split('.').next() {
+        Some("mainnet") => "Mainnet-beta".to_string(),
+        Some("devnet") => "Devnet".to_string(),
+        _ => host.to_string(),
     }
 }
 
@@ -119,5 +154,30 @@ mod tests {
         // the error string is actionable.
         let err = ConfigError::MissingApiKey.to_string();
         assert!(err.contains(".env"), "error should point at .env: {err}");
+    }
+
+    #[test]
+    fn rpc_base_override_rules() {
+        // Default: mainnet-beta, trailing slash.
+        assert_eq!(rpc_base_from(None), "https://mainnet.helius-rpc.com/");
+        assert_eq!(rpc_base_from(Some("")), "https://mainnet.helius-rpc.com/");
+        assert_eq!(rpc_base_from(Some("   ")), "https://mainnet.helius-rpc.com/");
+        // Override wins, trailing slash normalized.
+        assert_eq!(
+            rpc_base_from(Some("https://devnet.helius-rpc.com")),
+            "https://devnet.helius-rpc.com/"
+        );
+        assert_eq!(
+            rpc_base_from(Some("https://devnet.helius-rpc.com/")),
+            "https://devnet.helius-rpc.com/"
+        );
+    }
+
+    #[test]
+    fn network_label_derives_from_rpc_base() {
+        assert_eq!(network_label("https://mainnet.helius-rpc.com/"), "Mainnet-beta");
+        assert_eq!(network_label("https://devnet.helius-rpc.com/"), "Devnet");
+        // Unknown host shown verbatim, never guessed.
+        assert_eq!(network_label("https://rpc.example.com/"), "rpc.example.com");
     }
 }

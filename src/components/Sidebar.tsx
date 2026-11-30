@@ -12,6 +12,8 @@ interface Props {
   vault: ViewingKeyInfo | null;
   onVaultChange: (info: ViewingKeyInfo | null) => void;
   onError: (message: string) => void;
+  /** Cluster label from backend config (Mainnet-beta | Devnet | …). */
+  network: string;
 }
 
 /**
@@ -19,7 +21,7 @@ interface Props {
  * (the statement), so the nav holds the account context plus live
  * network status — no dead menu items.
  */
-export default function Sidebar({ account, onNewLookup, vault, onVaultChange, onError }: Props) {
+export default function Sidebar({ account, onNewLookup, vault, onVaultChange, onError, network }: Props) {
   return (
     <aside className="flex w-60 shrink-0 flex-col bg-portal-navy text-white">
       {/* Product identity */}
@@ -71,7 +73,7 @@ export default function Sidebar({ account, onNewLookup, vault, onVaultChange, on
         <div className="rounded-lg bg-portal-navyHi/60 px-3 py-2.5 ring-1 ring-white/5">
           <p className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-[0.14em] text-white/40">
             <span className="h-1.5 w-1.5 rounded-full bg-solana-green" />
-            Mainnet-beta
+            {network}
           </p>
           <p className="mt-1 text-2xs leading-relaxed text-white/35">
             Read-only · no keys, no signing. The address is the only input.

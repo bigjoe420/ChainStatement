@@ -53,6 +53,37 @@ pub async fn ping() -> Result<String, String> {
     Ok("pong".to_string())
 }
 
+/// Cluster identity for the UI's network pill. Works even without an API
+/// key (demo mode): the label derives from the configured RPC base, never
+/// from secret material.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct NetworkInfo {
+    pub label: String,
+    pub rpc_base: String,
+    pub has_api_key: bool,
+}
+
+#[tauri::command]
+pub async fn get_network_info() -> Result<NetworkInfo, String> {
+    match AppConfig::from_env() {
+        Ok(cfg) => Ok(NetworkInfo {
+            label: crate::config::network_label(&cfg.rpc_base),
+            rpc_base: cfg.rpc_base,
+            has_api_key: true,
+        }),
+        Err(_) => {
+            // No key: report the cluster anyway (dotenv was already loaded
+            // inside from_env, so the override is visible in the env).
+            let base = crate::config::rpc_base_from(std::env::var("CHAIN_RPC_BASE").ok().as_deref());
+            Ok(NetworkInfo {
+                label: crate::config::network_label(&base),
+                rpc_base: base,
+                has_api_key: false,
+            })
+        }
+    }
+}
+
 /// Demo modes (M3.3): an embedded, network-free statement bundle.
 /// `kind` is "devnet-fixture" | "mainnet-sample". Pure local parse —
 /// no provider, no config, zero metered calls; works without an API key.

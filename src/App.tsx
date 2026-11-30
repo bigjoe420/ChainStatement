@@ -1,11 +1,11 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import WalletInput from "./components/WalletInput";
 import AccountSummary from "./components/AccountSummary";
 import PeriodSelector from "./components/PeriodSelector";
 import StatementTable from "./components/StatementTable";
 import ExportBar from "./components/ExportBar";
-import { generateStatement, getBalance, loadDemo, validateAddress, type DemoBundle, type Statement, type ViewingKeyInfo } from "./lib/tauri";
+import { generateStatement, getBalance, getNetworkInfo, loadDemo, validateAddress, type DemoBundle, type Statement, type ViewingKeyInfo } from "./lib/tauri";
 import logomark from "./assets/brand/solana-logomark.svg";
 
 export default function App() {
@@ -17,7 +17,17 @@ export default function App() {
   const [error, setError] = useState("");
   const [demo, setDemo] = useState<DemoBundle | null>(null);
   const [vault, setVault] = useState<ViewingKeyInfo | null>(null);
+  const [network, setNetwork] = useState<string>("Mainnet-beta");
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // Cluster identity comes from the backend config (CHAIN_RPC_BASE can
+  // point the same build at devnet) — fetched once on mount, silent on
+  // failure since the pill has a sane default.
+  useEffect(() => {
+    getNetworkInfo()
+      .then((n) => setNetwork(n.label))
+      .catch(() => {});
+  }, []);
 
   const lookup = useCallback(async (addr: string, fullHistory: boolean) => {
     setError("");
@@ -79,7 +89,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <Sidebar account={address} onNewLookup={focusLookup} vault={vault} onVaultChange={setVault} onError={setError} />
+      <Sidebar account={address} onNewLookup={focusLookup} vault={vault} onVaultChange={setVault} onError={setError} network={network} />
 
       <main className="flex-1 overflow-y-auto">
         {!address ? (
@@ -131,7 +141,7 @@ export default function App() {
               </div>
               <div className="flex items-center gap-2">
                 <span className="rounded-full bg-white px-3 py-1 text-2xs font-semibold uppercase tracking-[0.1em] text-portal-sub ring-1 ring-portal-rule">
-                  {demo?.network ?? "Mainnet-beta"}
+                  {demo?.network ?? network}
                 </span>
                 <span className="rounded-full bg-emerald-50 px-3 py-1 text-2xs font-semibold uppercase tracking-[0.1em] text-emerald-700 ring-1 ring-emerald-200">
                   Read-only
