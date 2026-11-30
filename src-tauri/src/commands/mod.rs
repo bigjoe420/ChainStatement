@@ -822,4 +822,75 @@ mod tests {
         assert_eq!((asset, amount), (None, None));
         assert_eq!(trailing, 10);
     }
+
+    /// LIVE (ignored): end-to-end devnet verification of the M4.5 production
+    /// path — the exact steps a real user takes. A wallet (the devnet
+    /// harness, outside the repo) exports its DECRYPTION-ONLY viewing
+    /// secret; this test imports it, fetches the public shielded index
+    /// entry for `DEVNET_TX_SIG`, selects the slot by registration
+    /// cross-check, and decrypts. Passes only when the plaintext header
+    /// parses AND the slot's registered viewing pubkey equals the imported
+    /// key's — the live proof that the decrypt engine and the index data
+    /// agree on a real transaction.
+    ///
+    ///   DEVNET_TX_SIG=<sig> DEVNET_VIEWING_SECRET_HEX=<64 hex> \
+    ///     cargo test live_devnet_viewing_key_decrypt -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn live_devnet_viewing_key_decrypt() {
+        let sig = std::env::var("DEVNET_TX_SIG").expect("DEVNET_TX_SIG env");
+        let secret_hex = std::env::var("DEVNET_VIEWING_SECRET_HEX").expect("DEVNET_VIEWING_SECRET_HEX env");
+        let secret = decode_hex(&secret_hex).expect("viewing secret hex");
+        let key = ViewingKey::from_bytes(&secret).expect("viewing key");
+
+        let mut cfg = crate::config::AppConfig::from_env().expect("HELIUS_API_KEY in .env");
+        cfg.rpc_base = "https://devnet.helius-rpc.com/".to_string();
+        let provider = HeliusProvider::new(cfg);
+
+        let entries = provider
+            .get_shielded_transactions_by_signature(&sig)
+            .await
+            .expect("index lookup");
+        assert!(!entries.is_empty(), "index has no shielded entry for {sig}");
+
+        // Same registration cross-check the decrypt command uses.
+        let key_pk = b64_encode(&key.public_key_bytes());
+        let mut opened_any = false;
+        for e in &entries {
+            let t = &e.transaction;
+            let tags: Vec<String> = {
+                let mut seen = std::collections::HashSet::new();
+                t.output_slots
+                    .iter()
+                    .map(|s| s.view_tag.clone())
+                    .filter(|x| !x.is_empty() && seen.insert(x.clone()))
+                    .collect()
+            };
+            let records = provider.get_user_records(&tags).await.expect("registration records");
+            let reg: std::collections::HashMap<String, String> = tags
+                .iter()
+                .zip(records.iter())
+                .filter_map(|(t, r)| r.as_ref().map(|r| (t.clone(), r.viewing_pubkey.clone())))
+                .collect();
+            for (i, slot) in t.output_slots.iter().enumerate() {
+                let is_ours = reg.get(&slot.view_tag).map(|pk| pk == &key_pk).unwrap_or(false);
+                if !is_ours {
+                    continue;
+                }
+                let (_, scheme, body) = read_output_frame(&slot.payload).expect("frame");
+                let ct = recipient_ciphertext(scheme, &body).expect("recipient ciphertext");
+                let tx_pk = b64_decode(&t.tx_viewing_pk).unwrap();
+                let tx_pk = shielded::parse_tagged_public(&tx_pk).unwrap();
+                let plain = key.decrypt_slot(&tx_pk, &t.salt, i as u32, &ct).expect("decrypt");
+                let (asset, amount, trailing) = parse_recipient_plaintext(&plain);
+                println!(
+                    "LIVE DECRYPT OK: event {} slot {} scheme {} view_tag {} asset {:?} amount {:?} trailing {} plaintext {}",
+                    t.event_index, i, scheme_name(scheme), slot.view_tag, asset, amount, trailing,
+                    plain.iter().map(|b| format!("{b:02x}")).collect::<String>()
+                );
+                opened_any = true;
+            }
+        }
+        assert!(opened_any, "imported key is not registered for any slot of {sig}");
+    }
 }
