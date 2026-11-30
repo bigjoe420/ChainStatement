@@ -44,6 +44,52 @@ export interface Statement {
 }
 
 /**
+ * M4.1 — reconciliation between two periods of the same wallet (see
+ * `diff_periods`). `added`/`removed` are signature-keyed set differences;
+ * `changed` lists same-signature rows whose content drifted, field by field.
+ */
+export interface DiffRow {
+  signature: string;
+  timestamp: number;
+  kind: string;
+  description: string;
+  amount_sol: number;
+  counterparty: string | null;
+  ring_registered: boolean | null;
+  balance_after_sol: number;
+}
+
+export interface FieldChange {
+  field: string;
+  left: string;
+  right: string;
+}
+
+export interface ChangedRow {
+  signature: string;
+  timestamp: number;
+  description: string;
+  changes: FieldChange[];
+}
+
+export interface StatementDiff {
+  left: { year: number; month: number };
+  right: { year: number; month: number };
+  added: DiffRow[];
+  removed: DiffRow[];
+  changed: ChangedRow[];
+  unchanged: number;
+  left_close_balance_sol: number;
+  right_close_balance_sol: number;
+  balance_delta_sol: number;
+}
+
+/** Reconcile two generated statement periods of the same wallet (pure, local). */
+export function diffPeriods(left: Statement, right: Statement): Promise<StatementDiff> {
+  return invoke("diff_periods", { left, right });
+}
+
+/**
  * A self-contained demo bundle (M3.3): embedded snapshot statements plus
  * header balance and provenance. Rendered exactly like a live statement,
  * but it cost zero network calls — the UI must say so.

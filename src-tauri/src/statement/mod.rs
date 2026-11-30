@@ -1,7 +1,9 @@
+pub mod diff;
 pub mod export;
 pub mod periods;
 pub mod receipt;
 
+pub use diff::*;
 pub use export::*;
 pub use periods::*;
 pub use receipt::*;

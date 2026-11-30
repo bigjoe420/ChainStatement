@@ -150,6 +150,27 @@ pub async fn export_statement(
     Ok(path.to_string_lossy().to_string())
 }
 
+/// M4.1 — reconcile two periods of the same wallet. Rows are keyed by
+/// signature (the receipt anchor), so the result separates new on-chain
+/// activity (`added`), rows that vanished (`removed` — rare on an
+/// append-only chain, surfaced honestly), and same-signature drift
+/// (`changed`, field by field). Pure computation over statements already in
+/// hand — nothing metered. Same-address guard: diffing two different
+/// wallets is meaningless and almost certainly a UI mistake.
+#[tauri::command]
+pub fn diff_periods(
+    left: Statement,
+    right: Statement,
+) -> Result<statement::StatementDiff, String> {
+    if left.address != right.address {
+        return Err(
+            "diff compares two periods of the SAME wallet — the selected statements have different addresses"
+                .to_string(),
+        );
+    }
+    Ok(statement::diff_statements(&left, &right))
+}
+
 /// Per-transaction Proof-of-Payment receipt (M4.6). One click writes BOTH
 /// files — a printable HTML receipt and the verifiable JSON bundle with
 /// its SHA-256 checksum — into `Documents/ChainStatement/receipts/`.

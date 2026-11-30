@@ -31,6 +31,7 @@ pub fn run() {
             commands::get_balance,
             commands::generate_statement,
             commands::export_statement,
+            commands::diff_periods,
             commands::export_receipt,
             commands::load_demo,
             commands::import_viewing_key,

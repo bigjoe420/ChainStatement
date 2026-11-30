@@ -5,6 +5,7 @@ import AccountSummary from "./components/AccountSummary";
 import PeriodSelector from "./components/PeriodSelector";
 import StatementTable from "./components/StatementTable";
 import ExportBar from "./components/ExportBar";
+import DiffPanel from "./components/DiffPanel";
 import { generateStatement, getBalance, getNetworkInfo, loadDemo, validateAddress, type DemoBundle, type Statement, type ViewingKeyInfo } from "./lib/tauri";
 import logomark from "./assets/brand/solana-logomark.svg";
 
@@ -181,6 +182,7 @@ export default function App() {
             />
             <StatementTable statement={statements[activeIndex] ?? null} vault={vault} onError={setError} />
             <ExportBar statement={statements[activeIndex] ?? null} onError={setError} />
+            <DiffPanel statements={statements} onError={setError} />
 
             <div className="pt-2">
               <WalletInput ref={inputRef} onLookup={lookup} busy={busy} />
