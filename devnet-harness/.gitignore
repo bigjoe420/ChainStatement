@@ -1,0 +1,9 @@
+# devnet-harness secrets & generated artifacts — never commit.
+node_modules/
+seeds.json
+material.json
+state.json
+alice-keypair.json
+deposit-tx-raw.json
+utxo-probe.json
+.bob-secret
