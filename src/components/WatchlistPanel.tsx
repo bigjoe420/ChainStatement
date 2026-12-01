@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { watchAdd, watchCheck, watchList, watchRemove, type WatchedAddress, type WatchCheckResult } from "../lib/tauri";
 import { truncAddress } from "../lib/format";
 
@@ -25,6 +25,9 @@ export default function WatchlistPanel({ onLookup, onError }: Props) {
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState<string | null>(null);
   const [lastCheck, setLastCheck] = useState<WatchCheckResult | null>(null);
+  const [auto, setAuto] = useState(() => localStorage.getItem("chainstatement.watchAuto") === "1");
+  const entriesRef = useRef<WatchedAddress[]>([]);
+  entriesRef.current = entries;
 
   const refresh = useCallback(async () => {
     try {
@@ -37,6 +40,48 @@ export default function WatchlistPanel({ onLookup, onError }: Props) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    localStorage.setItem("chainstatement.watchAuto", auto ? "1" : "0");
+  }, [auto]);
+
+  /**
+   * M4.3 — alerts, local-first: with auto on, every watched address is
+   * re-checked on an interval while the app is open. Webhook delivery was
+   * rejected deliberately — it needs a public URL/relay the read-only app
+   * doesn't have, and F-06/F-07 put Helius delivery reliability in question.
+   * Each tick is one signatures-only, since-baseline page per address: the
+   * same cheap call the manual button makes.
+   */
+  useEffect(() => {
+    if (!auto) return;
+    let cancelled = false;
+    const tick = async () => {
+      for (const e of entriesRef.current) {
+        if (cancelled) return;
+        setChecking(e.address);
+        try {
+          await watchCheck(e.address);
+        } catch {
+          // Failure is recorded on the entry's status line by the backend.
+        }
+      }
+      if (cancelled) return;
+      setChecking(null);
+      try {
+        setEntries(await watchList());
+      } catch {
+        /* keep last-known list */
+      }
+    };
+    const first = setTimeout(() => void tick(), 15_000);
+    const interval = setInterval(() => void tick(), 5 * 60_000);
+    return () => {
+      cancelled = true;
+      clearTimeout(first);
+      clearInterval(interval);
+    };
+  }, [auto]);
 
   const add = async () => {
     if (!address.trim()) return;
@@ -86,9 +131,35 @@ export default function WatchlistPanel({ onLookup, onError }: Props) {
 
   return (
     <div className="px-3">
-      <p className="px-2 pb-1.5 text-2xs font-semibold uppercase tracking-[0.14em] text-white/35">
-        Watchlist
-      </p>
+      <span className="flex items-center justify-between px-2 pb-1.5">
+        <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-white/35">
+          Watchlist
+        </p>
+        <button
+          onClick={() => setAuto((v) => !v)}
+          title={
+            auto
+              ? "Auto-check is on — every watched address re-checks every 5 min while the app is open"
+              : "Turn on auto-check: re-check watched addresses every 5 min while the app is open"
+          }
+          className="flex items-center gap-1 text-2xs font-semibold uppercase tracking-wide transition"
+        >
+          <span className={auto ? "text-emerald-300" : "text-white/30 hover:text-white/60"}>
+            auto
+          </span>
+          <span
+            className={`relative h-3.5 w-7 rounded-full transition ${
+              auto ? "bg-emerald-400/70" : "bg-white/15"
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-all ${
+                auto ? "left-4" : "left-0.5"
+              }`}
+            />
+          </span>
+        </button>
+      </span>
 
       {entries.length > 0 && (
         <ul className="space-y-1.5">
