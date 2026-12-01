@@ -87,7 +87,7 @@ export default function Sidebar({ account, onNewLookup, vault, onVaultChange, on
             Read-only · no keys, no signing. The address is the only input.
           </p>
         </div>
-        <p className="px-1 text-2xs text-white/25">v0.1.0 · dev build</p>
+        <p className="px-1 text-2xs text-white/25">v0.1.0 · read-only</p>
       </div>
     </aside>
   );
