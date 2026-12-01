@@ -17,6 +17,18 @@ independently re-verified against the chain.
 > export, nothing you'd hand to an accountant. ChainStatement is the
 > missing statement.
 
+The same wallet, both views — a raw explorer dump versus a statement:
+
+| Raw explorer (Solscan) | ChainStatement |
+|---|---|
+| ![Raw explorer view of the same wallet](docs/screenshot-explorer.png) | ![Statement view of the same wallet](docs/screenshot-statement.png) |
+
+Explorer rows are one-at-a-time transaction records: signatures, relative
+timestamps, no running balance, no periods. The statement derives open and
+close balances from the ledger itself, groups rows into monthly periods,
+and keeps every row receipt-linked — the explorer answers "what happened",
+the statement answers "where did it leave me."
+
 ## Features
 
 - **Derived balances, not snapshots.** Open balance, per-row running
