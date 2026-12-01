@@ -11,6 +11,7 @@ use crate::ledger;
 use crate::provider::{DecodedTransaction, HeliusProvider};
 use crate::shielded::{self, ViewingKey};
 use crate::statement::{self, Statement};
+use crate::watchlist::{self, WatchCheckResult, WatchedAddress};
 
 /// Shared application state. If config loading failed (e.g. no
 /// HELIUS_API_KEY), the app still opens and commands fail per-call with
@@ -169,6 +170,113 @@ pub fn diff_periods(
         );
     }
     Ok(statement::diff_statements(&left, &right))
+}
+
+/// M4.2 — the watchlist. Saved addresses in the sidebar, re-checked on
+/// demand. List lives in `watchlist.json` under the app-data cache dir —
+/// local-first, never the repo. A check pages `getTransactionsForAddress`
+/// in signatures-only mode for activity SINCE the last check (the light
+/// endpoint mode — no per-tx decode), so a check is cheap by construction.
+#[tauri::command]
+pub fn watch_list(state: State<'_, AppState>) -> Result<Vec<WatchedAddress>, String> {
+    Ok(watchlist::load(state.provider()?.cache_dir()))
+}
+
+#[tauri::command]
+pub fn watch_add(
+    state: State<'_, AppState>,
+    address: String,
+    label: Option<String>,
+) -> Result<Vec<WatchedAddress>, String> {
+    let provider = state.provider()?;
+    crate::provider::helius::HeliusProvider::validate_address(&address)
+        .map_err(|e| e.to_string())?;
+    let label = label
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty());
+    watchlist::upsert(
+        provider.cache_dir(),
+        address.trim(),
+        label,
+        chrono::Utc::now().timestamp(),
+    )
+}
+
+#[tauri::command]
+pub fn watch_remove(
+    state: State<'_, AppState>,
+    address: String,
+) -> Result<Vec<WatchedAddress>, String> {
+    watchlist::remove(state.provider()?.cache_dir(), &address)
+}
+
+#[tauri::command]
+pub async fn watch_check(
+    state: State<'_, AppState>,
+    address: String,
+) -> Result<WatchCheckResult, String> {
+    let provider = state.provider()?;
+    let now = chrono::Utc::now().timestamp();
+    let entries = watchlist::load(provider.cache_dir());
+    let entry = entries
+        .iter()
+        .find(|e| e.address == address)
+        .ok_or_else(|| "that address is not on the watchlist".to_string())?;
+
+    // First check: establish the baseline WITHOUT paging history — watching
+    // a hot wallet must not silently rebuild its ledger (burn guard, same
+    // doctrine as the 90-day default window).
+    let Some(since) = entry.last_check_unix else {
+        watchlist::record_check(provider.cache_dir(), &address, now, 0, "ok")?;
+        return Ok(WatchCheckResult {
+            address,
+            new_count: 0,
+            baseline: true,
+            checked_at_unix: now,
+            newest_signature: None,
+            newest_block_time: None,
+        });
+    };
+
+    match provider
+        .get_transactions_for_address(&address, None, Some(since))
+        .await
+    {
+        Ok(items) => {
+            let new_count = items.len() as u64;
+            // Newest by blockTime max — the endpoint does not guarantee
+            // chronological order (F-07), so never trust array position.
+            let newest = items
+                .iter()
+                .filter_map(|i| i.block_time.map(|t| (t, i.signature.clone())))
+                .max_by_key(|(t, _)| *t);
+            let (newest_block_time, newest_signature) = match newest {
+                Some((t, s)) => (Some(t), Some(s)),
+                None => (None, None),
+            };
+            watchlist::record_check(provider.cache_dir(), &address, now, new_count, "ok")?;
+            Ok(WatchCheckResult {
+                address,
+                new_count,
+                baseline: false,
+                checked_at_unix: now,
+                newest_signature,
+                newest_block_time,
+            })
+        }
+        Err(e) => {
+            // Record the failure but PRESERVE the baseline — a transient
+            // network error must not make the next check re-scan history.
+            let _ = watchlist::record_check(
+                provider.cache_dir(),
+                &address,
+                now,
+                0,
+                &format!("error: {e}"),
+            );
+            Err(format!("watch check failed: {e}"))
+        }
+    }
 }
 
 /// Per-transaction Proof-of-Payment receipt (M4.6). One click writes BOTH

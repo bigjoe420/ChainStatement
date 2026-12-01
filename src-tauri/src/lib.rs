@@ -6,6 +6,7 @@ pub mod provider;
 pub mod shielded;
 pub mod statement;
 pub mod utxo_integrity;
+pub mod watchlist;
 
 pub fn run() {
     tracing_subscriber::fmt()
@@ -32,6 +33,10 @@ pub fn run() {
             commands::generate_statement,
             commands::export_statement,
             commands::diff_periods,
+            commands::watch_list,
+            commands::watch_add,
+            commands::watch_remove,
+            commands::watch_check,
             commands::export_receipt,
             commands::load_demo,
             commands::import_viewing_key,

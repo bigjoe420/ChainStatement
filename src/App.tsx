@@ -90,7 +90,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <Sidebar account={address} onNewLookup={focusLookup} vault={vault} onVaultChange={setVault} onError={setError} network={network} />
+      <Sidebar account={address} onNewLookup={focusLookup} vault={vault} onVaultChange={setVault} onWatchLookup={(addr) => void lookup(addr, false)} onError={setError} network={network} />
 
       <main className="flex-1 overflow-y-auto">
         {!address ? (

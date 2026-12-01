@@ -1,6 +1,7 @@
 import logomark from "../assets/brand/solana-logomark.svg";
 import { truncAddress } from "../lib/format";
 import ViewingKeyPanel from "./ViewingKeyPanel";
+import WatchlistPanel from "./WatchlistPanel";
 import type { ViewingKeyInfo } from "../lib/tauri";
 
 interface Props {
@@ -11,6 +12,8 @@ interface Props {
   /** M4.5 Shielded Vault state — the import panel lives here. */
   vault: ViewingKeyInfo | null;
   onVaultChange: (info: ViewingKeyInfo | null) => void;
+  /** M4.2 — load a watched address as the main statement view. */
+  onWatchLookup: (address: string) => void;
   onError: (message: string) => void;
   /** Cluster label from backend config (Mainnet-beta | Devnet | …). */
   network: string;
@@ -21,7 +24,7 @@ interface Props {
  * (the statement), so the nav holds the account context plus live
  * network status — no dead menu items.
  */
-export default function Sidebar({ account, onNewLookup, vault, onVaultChange, onError, network }: Props) {
+export default function Sidebar({ account, onNewLookup, vault, onVaultChange, onWatchLookup, onError, network }: Props) {
   return (
     <aside className="flex w-60 shrink-0 flex-col bg-portal-navy text-white">
       {/* Product identity */}
@@ -66,6 +69,11 @@ export default function Sidebar({ account, onNewLookup, vault, onVaultChange, on
       {/* Shielded Vault — viewing-key import (M4.5) */}
       <div className="mt-4">
         <ViewingKeyPanel vault={vault} onVaultChange={onVaultChange} onError={onError} />
+      </div>
+
+      {/* Watchlist — saved addresses re-checked on demand (M4.2) */}
+      <div className="mt-4">
+        <WatchlistPanel onLookup={onWatchLookup} onError={onError} />
       </div>
 
       {/* Status block */}

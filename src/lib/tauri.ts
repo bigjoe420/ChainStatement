@@ -90,6 +90,46 @@ export function diffPeriods(left: Statement, right: Statement): Promise<Statemen
 }
 
 /**
+ * M4.2 — watchlist. Saved addresses re-checked on demand; a check pages the
+ * signatures-only mode of the history endpoint for activity since the last
+ * check, so it is cheap by construction. Stored locally (app-data dir).
+ */
+export interface WatchedAddress {
+  address: string;
+  label: string | null;
+  added_at_unix: number;
+  last_check_unix: number | null;
+  last_new_count: number;
+  last_check_status: string;
+}
+
+export interface WatchCheckResult {
+  address: string;
+  new_count: number;
+  /** True when the call only established the baseline (first check). */
+  baseline: boolean;
+  checked_at_unix: number;
+  newest_signature: string | null;
+  newest_block_time: number | null;
+}
+
+export function watchList(): Promise<WatchedAddress[]> {
+  return invoke("watch_list");
+}
+
+export function watchAdd(address: string, label?: string | null): Promise<WatchedAddress[]> {
+  return invoke("watch_add", { address, label: label ?? null });
+}
+
+export function watchRemove(address: string): Promise<WatchedAddress[]> {
+  return invoke("watch_remove", { address });
+}
+
+export function watchCheck(address: string): Promise<WatchCheckResult> {
+  return invoke("watch_check", { address });
+}
+
+/**
  * A self-contained demo bundle (M3.3): embedded snapshot statements plus
  * header balance and provenance. Rendered exactly like a live statement,
  * but it cost zero network calls — the UI must say so.

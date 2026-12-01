@@ -61,6 +61,12 @@ impl HeliusProvider {
         Ok(())
     }
 
+    /// App-data cache dir — where the signature cache and the M4.2
+    /// watchlist file live. Never the repo.
+    pub fn cache_dir(&self) -> &std::path::Path {
+        &self.config.cache_dir
+    }
+
     /// Fetch the full transaction history for an address inside a
     /// `[before, until]` time window (unix seconds, inclusive), following
     /// pagination tokens until exhausted.
